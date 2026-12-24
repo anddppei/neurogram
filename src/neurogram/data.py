@@ -166,7 +166,7 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
 
 
 def download_klines(
-    days: int = 180, interval: str = "15m", source: str = "binance"
+    days: int = 190, interval: str = "15m", source: str = "okx"
 ) -> pd.DataFrame:
     """Load closed GRAMUSDT 15m candles from one exchange, never mix venues."""
     if days < 1 or days > 3650:

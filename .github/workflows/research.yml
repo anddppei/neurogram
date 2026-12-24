@@ -12,7 +12,7 @@ on:
       days:
         description: Closed-candle history window in days
         required: false
-        default: "365"
+        default: "190"
       source:
         description: Single exchange source (never merged)
         required: true
@@ -43,7 +43,7 @@ jobs:
         env:
           GITHUB_SHA: ${{ github.sha }}
         run: |
-          DAYS="${{ inputs.days || '365' }}"
+          DAYS="${{ inputs.days || '190' }}"
           SOURCE="${{ inputs.source || 'okx' }}"
           neurogram run --days "$DAYS" --source "$SOURCE"
       - name: Upload versioned research run

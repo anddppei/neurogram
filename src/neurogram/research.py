@@ -41,10 +41,10 @@ def _history_coverage(candles, requested_days: int) -> dict:
     }
 
 
-def run_research(days: int = 180, data_dir: str = "data",
+def run_research(days: int = 190, data_dir: str = "data",
                  runs_dir: str = "artifacts/runs",
                  config_path: str = "configs/default.yaml",
-                 source: str = "binance") -> dict:
+                 source: str = "okx") -> dict:
     """Download closed GRAMUSDT 15m candles and create an immutable run folder."""
     if source not in {"binance", "okx"}:
         raise ValueError("source must be 'binance' or 'okx'")
