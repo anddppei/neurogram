@@ -34,3 +34,29 @@ def test_holdout_is_nonempty():
 
 def test_costs_are_deducted():
     assert net_round_trip_return(1, .01, .001, .001) == pytest.approx(.006)
+
+
+def test_labels_require_move_to_clear_round_trip_costs():
+    from neurogram.dataset import make_labels
+    candles = pd.DataFrame({"close": [100.0, 100.1, 100.2, 100.5, 100.6, 100.7]})
+    labels = make_labels(
+        candles, horizon=1, neutral_band=0.001,
+        fee_rate_per_side=0.0005, slippage_rate_per_side=0.0002,
+        min_net_edge=0.0005,
+    )
+    # Required gross move is 0.19%; smaller moves remain neutral.
+    assert pd.isna(labels.iloc[0])
+    assert pd.isna(labels.iloc[1])
+    assert labels.iloc[2] == 1
+    assert pd.isna(labels.iloc[-1])
+
+
+def test_cost_aware_labels_support_short_moves():
+    from neurogram.dataset import make_labels
+    candles = pd.DataFrame({"close": [100.0, 99.7, 99.6]})
+    labels = make_labels(candles, horizon=1, neutral_band=0.001,
+                         fee_rate_per_side=0.0005,
+                         slippage_rate_per_side=0.0002,
+                         min_net_edge=0.0005)
+    assert labels.iloc[0] == 0
+    assert pd.isna(labels.iloc[-1])
