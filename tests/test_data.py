@@ -79,3 +79,25 @@ def test_okx_rejects_api_error(monkeypatch):
             datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc),
             "15m",
         )
+
+
+
+def test_okx_accepts_all_configured_timeframes(monkeypatch):
+    from neurogram.data import ALLOWED_INTERVALS
+    assert ALLOWED_INTERVALS == ("1m", "5m", "15m", "1H", "4H", "1D", "1W")
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    ts = int((now.timestamp() - 60) * 1000)
+    calls = []
+
+    def fake_get(url, params, timeout):
+        calls.append(params["bar"])
+        return FakeResponse({"code": "0", "msg": "", "data": [
+            [str(ts), "1", "1.1", "0.9", "1", "10", "10", "10", "1"]
+        ]})
+
+    monkeypatch.setattr(data.requests, "get", fake_get)
+    monkeypatch.setattr(data, "sleep", lambda _: None)
+    candles = data._download_okx(start, now, "1m")
+    assert len(candles) == 1
+    assert calls == ["1m"]
