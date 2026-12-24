@@ -85,6 +85,17 @@ records, connect to Telegram/TGCloud, or execute paper/live orders. Integration 
 forecast pipeline and persistent audit journal remains a separate implementation task.
 The module's output is research/paper metadata only and cannot place real orders.
 
+## Independent risk governor (initial implementation)
+
+The pure Python governor in `src/neurogram/risk.py` independently vetoes a proposed
+paper risk budget. It is fail-closed when required portfolio-state inputs are absent
+or invalid. Initial hard research guardrails are a 0.5% maximum proposed risk
+fraction, a 2% daily-loss stop, a 10% equity-drawdown stop, and a cooldown after
+three consecutive losses. These are conservative engineering guardrails for
+paper testing, not empirically optimized parameters or a claim of suitable live
+risk. They must be evaluated prospectively and cannot be raised by the model.
+The governor does not execute or size real orders.
+
 ## Separation of cognition and execution
 
 - Reasoning/forecast layer proposes and explains decisions.
