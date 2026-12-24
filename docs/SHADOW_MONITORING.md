@@ -31,7 +31,9 @@ production journal.
 ## Safety and evaluation
 
 - Fixed market: GRAMUSDT, 15m; default horizon: four bars.
-- Neutral forecasts are recorded but are not counted as directional trades.\n- Directional hit rate measures whether the forecast direction matched the gross price move; it does not mean the trade was profitable.\n- Net wins require positive return after modeled fees and slippage. Net profit factor uses net gains divided by absolute net losses; it is null when there are no net losses.
+- Neutral forecasts are recorded but are not counted as directional trades.
+- Directional hit rate measures whether the forecast direction matched the gross price move; it does not mean the trade was profitable.
+- Net wins require positive return after modeled fees and slippage. Net profit factor uses net gains divided by absolute net losses; it is null when there are no net losses.
 - Hypothetical net return deducts two sides of configured fees and slippage.
 - A forecast cannot be settled before its target timestamp or settled twice.
 - Shadow metrics are observational only; they do not activate a champion.
