@@ -1,0 +1,193 @@
+"""Leakage-aware GRAMUSDT sequence training and paper evaluation."""
+from __future__ import annotations
+
+import json
+import random
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+from sklearn.preprocessing import StandardScaler
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+
+from .dataset import make_labels
+from .evaluation import classification_metrics, net_round_trip_return
+from .features import build_features
+from .model import GRAMGRU
+
+
+def _seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.ndarray,
+                   threshold: float, fee: float, slippage: float, horizon: int) -> dict:
+    close = frame["close"].to_numpy(dtype=float)
+    trades = []
+    for idx, probability in zip(indices, probabilities):
+        direction = 1 if probability >= threshold else (-1 if probability <= 1 - threshold else 0)
+        if direction == 0 or idx + horizon >= len(close):
+            continue
+        gross = close[idx + horizon] / close[idx] - 1
+        net = net_round_trip_return(direction, gross, fee, slippage)
+        trades.append({"index": int(idx), "direction": direction, "net_return": float(net)})
+    if not trades:
+        return {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
+                "profit_factor": 0.0, "max_drawdown": 0.0}
+    returns = np.asarray([item["net_return"] for item in trades], dtype=float)
+    equity = np.cumprod(1 + returns)
+    peaks = np.maximum.accumulate(np.r_[1.0, equity])[1:]
+    drawdown = equity / peaks - 1
+    gains, losses = returns[returns > 0].sum(), -returns[returns < 0].sum()
+    return {
+        "trades": int(len(returns)),
+        "win_rate": float((returns > 0).mean()),
+        "net_return": float(equity[-1] - 1),
+        "profit_factor": float(gains / losses) if losses > 0 else (999.0 if gains > 0 else 0.0),
+        "max_drawdown": float(abs(drawdown.min())),
+    }
+
+
+def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
+                     config_path: str = "configs/default.yaml",
+                     output_dir: str = "artifacts/current") -> dict:
+    """Train with chronological, purged splits; holdout is evaluated exactly once."""
+    import yaml
+
+    with Path(config_path).open("r", encoding="utf-8") as handle:
+        cfg = yaml.safe_load(handle)
+    if cfg["market"]["symbol"] != "GRAMUSDT" or cfg["market"]["interval"] != "15m":
+        raise ValueError("NEUROGRAM training is locked to GRAMUSDT 15m")
+    if cfg["evaluation"]["paper_only"] is not True:
+        raise ValueError("Real trading is disabled")
+
+    frame = pd.read_csv(candles_path, parse_dates=["open_time"])
+    required = {"open_time", "open", "high", "low", "close", "volume"}
+    if not required.issubset(frame.columns):
+        raise ValueError(f"Candle file missing columns: {sorted(required - set(frame.columns))}")
+    frame = frame.drop_duplicates("open_time").sort_values("open_time").reset_index(drop=True)
+    if len(frame) < 1000:
+        raise ValueError("At least 1,000 candles are required before training")
+    if not np.isfinite(frame[["open", "high", "low", "close", "volume"]].to_numpy()).all():
+        raise ValueError("Candle data contains non-finite OHLCV values")
+
+    features = build_features(frame).replace([np.inf, -np.inf], np.nan).ffill()
+    labels = make_labels(frame, int(cfg["labels"]["horizon_bars"]),
+                         float(cfg["labels"]["neutral_band"]))
+    valid = features.notna().all(axis=1) & labels.notna()
+    valid_positions = np.flatnonzero(valid.to_numpy())
+    x_raw = features.loc[valid].to_numpy(dtype=np.float32)
+    y = labels.loc[valid].to_numpy(dtype=np.int64)
+    closes = frame.loc[valid, "close"].to_numpy(dtype=float)
+    times = frame.loc[valid, "open_time"].astype(str).to_numpy()
+
+    n = len(x_raw)
+    seq_len = int(cfg["training"]["sequence_length"])
+    horizon = int(cfg["labels"]["horizon_bars"])
+    train_end = int(n * float(cfg["training"]["train_fraction"]))
+    val_end = int(n * (float(cfg["training"]["train_fraction"]) +
+                       float(cfg["training"]["validation_fraction"])))
+    # Purge horizon bars at both boundaries so labels cannot cross split boundaries.
+    train_targets = np.arange(seq_len - 1, max(seq_len - 1, train_end - horizon))
+    val_targets = np.arange(train_end, max(train_end, val_end - horizon))
+    test_targets = np.arange(val_end, max(val_end, n - horizon))
+    if min(len(train_targets), len(val_targets), len(test_targets)) == 0:
+        raise ValueError("Not enough data for purged train/validation/test splits")
+
+    scaler = StandardScaler()
+    scaler.fit(x_raw[:train_end])
+    x_scaled = scaler.transform(x_raw).astype(np.float32)
+
+    def make_sequences(targets: np.ndarray):
+        sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in targets])
+        return (torch.from_numpy(sequences),
+                torch.from_numpy(y[targets].astype(np.int64)))
+
+    seed = int(cfg["training"]["seed"])
+    _seed_everything(seed)
+    train_x, train_y = make_sequences(train_targets)
+    val_x, val_y = make_sequences(val_targets)
+    test_x, test_y = make_sequences(test_targets)
+    train_loader = DataLoader(TensorDataset(train_x, train_y),
+                              batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
+    model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
+    optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg["training"]["learning_rate"]))
+    counts = np.bincount(y[train_targets], minlength=2).astype(float)
+    weights = counts.sum() / np.maximum(counts, 1)
+    weights = weights / weights.mean()
+    criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
+
+    best_loss, best_state, stale = float("inf"), None, 0
+    history = []
+    patience = int(cfg["training"]["patience"])
+    for epoch in range(int(cfg["training"]["epochs"])):
+        model.train()
+        train_losses = []
+        for batch_x, batch_y in train_loader:
+            optimizer.zero_grad(set_to_none=True)
+            loss = criterion(model(batch_x), batch_y)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            train_losses.append(float(loss.detach()))
+        model.eval()
+        with torch.no_grad():
+            val_loss = float(criterion(model(val_x), val_y))
+        history.append({"epoch": epoch + 1, "train_loss": float(np.mean(train_losses)),
+                        "validation_loss": val_loss})
+        if val_loss < best_loss - 1e-5:
+            best_loss, stale = val_loss, 0
+            best_state = {key: value.detach().clone() for key, value in model.state_dict().items()}
+        else:
+            stale += 1
+            if stale >= patience:
+                break
+    if best_state is None:
+        raise RuntimeError("Training did not produce a valid checkpoint")
+    model.load_state_dict(best_state)
+    model.eval()
+    with torch.no_grad():
+        val_prob = torch.softmax(model(val_x), dim=1)[:, 1].numpy()
+        test_prob = torch.softmax(model(test_x), dim=1)[:, 1].numpy()
+
+    threshold = float(cfg["evaluation"]["probability_threshold"])
+    fee = float(cfg["evaluation"]["fee_rate_per_side"])
+    slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
+    validation = {
+        "classification": classification_metrics(y[val_targets], val_prob),
+        "paper": _paper_metrics(frame.assign(close=closes), val_targets, val_prob,
+                                threshold, fee, slippage, horizon),
+    }
+    test = {
+        "classification": classification_metrics(y[test_targets], test_prob),
+        "paper": _paper_metrics(frame.assign(close=closes), test_targets, test_prob,
+                                threshold, fee, slippage, horizon),
+    }
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    torch.save({"state_dict": model.state_dict(), "input_size": int(x_scaled.shape[1]),
+                "hidden_size": int(cfg["training"]["hidden_size"])}, out / "model.pt")
+    metadata = {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "symbol": "GRAMUSDT", "interval": "15m", "paper_only": True,
+        "rows": int(n), "features": list(features.columns), "sequence_length": seq_len,
+        "horizon_bars": horizon, "threshold": threshold,
+        "split_indices": {"train_end": train_end, "validation_end": val_end},
+        "sample_counts": {"train": len(train_targets), "validation": len(val_targets),
+                          "test": len(test_targets)},
+        "scaler": {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()},
+        "validation": validation, "test": test, "history": history,
+        "test_time_start": str(times[test_targets[0]]),
+        "test_time_end": str(times[test_targets[-1]]),
+        "champion_activated": False,
+        "note": "Research candidate only. Test is untouched; no live orders are possible."
+    }
+    (out / "experiment.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    return metadata
