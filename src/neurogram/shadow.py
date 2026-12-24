@@ -34,8 +34,13 @@ def _utc(value: str | datetime) -> datetime:
 
 
 def _real_number(value: Any) -> bool:
-    """Reject booleans and numeric strings at the data-integrity boundary."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """Reject booleans, numeric strings, infinities, and oversized integers."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, ValueError):
+        return False
 
 
 def create_forecast(
