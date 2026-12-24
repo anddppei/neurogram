@@ -7,6 +7,8 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pandas as pd
+
 from .config import load_config
 from .data import download_klines
 from .training import train_experiment
