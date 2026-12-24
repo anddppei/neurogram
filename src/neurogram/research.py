@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from .config import load_config
-from .data import download_klines
+from .data import download_multi_timeframe
 from .training import train_experiment
 
 
@@ -63,11 +63,12 @@ def run_research(days: int = 190, data_dir: str = "data",
     candles_path = data_root / f"{run_id}.csv"
 
     try:
-        candles = download_klines(days=days, interval="15m", source=source)
+        timeframe_candles = download_multi_timeframe(days=days, source=source)
+        candles = timeframe_candles["15m"]
         if len(candles) < 1000:
             raise ValueError("Downloaded history has fewer than 1,000 closed candles")
         candles.to_csv(candles_path, index=False)
-        result = train_experiment(str(candles_path), config_path, str(root))
+        result = train_experiment(str(candles_path), config_path, str(root),\n                                  multi_timeframe_candles=timeframe_candles)
         history_coverage = _history_coverage(candles, days)
         result["history_coverage"] = history_coverage
         result["data_source"] = source
@@ -88,6 +89,7 @@ def run_research(days: int = 190, data_dir: str = "data",
             "candle_start": candles["open_time"].iloc[0].isoformat(),
             "candle_end": candles["open_time"].iloc[-1].isoformat(),
             "history_coverage": history_coverage,
+            "timeframes": {interval: {\n                "candle_count": int(len(frame)),\n                "candle_start": frame["open_time"].iloc[0].isoformat(),\n                "candle_end": frame["open_time"].iloc[-1].isoformat(),\n                "data_sha256": hashlib.sha256(frame.to_csv(index=False).encode("utf-8")).hexdigest(),\n                "coverage": _history_coverage(frame, days),\n            } for interval, frame in timeframe_candles.items()},
             "config_sha256": _sha256(Path(config_path)),
             "git_sha": os.getenv("GITHUB_SHA"),
             "paper_only": True,
