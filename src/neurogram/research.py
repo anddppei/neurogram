@@ -58,16 +58,24 @@ def run_research(days: int = 190, data_dir: str = "data",
     run_id = f"gramusdt-15m-{source}-{stamp}"
     root = Path(runs_dir) / run_id
     root.mkdir(parents=True, exist_ok=False)
-    data_root = Path(data_dir)
-    data_root.mkdir(parents=True, exist_ok=True)
-    candles_path = data_root / f"{run_id}.csv"
+    market_data_root = root / "market_data"
+    market_data_root.mkdir(parents=True, exist_ok=False)
 
     try:
         timeframe_candles = download_multi_timeframe(days=days, source=source)
         candles = timeframe_candles["15m"]
         if len(candles) < 1000:
             raise ValueError("Downloaded history has fewer than 1,000 closed candles")
-        candles.to_csv(candles_path, index=False)
+        data_files = {}
+        for interval, frame in timeframe_candles.items():
+            data_path = market_data_root / f"{interval}.csv"
+            frame.to_csv(data_path, index=False)
+            data_files[interval] = {
+                "path": f"market_data/{interval}.csv",
+                "sha256": _sha256(data_path),
+                "candle_count": int(len(frame)),
+            }
+        candles_path = market_data_root / "15m.csv"
         result = train_experiment(str(candles_path), config_path, str(root),
                                   multi_timeframe_candles=timeframe_candles)
         history_coverage = _history_coverage(candles, days)
@@ -85,8 +93,9 @@ def run_research(days: int = 190, data_dir: str = "data",
             "source_instrument": "GRAM-USDT-SWAP" if source == "okx" else "GRAMUSDT",
             "history_days_requested": days,
             "candle_count": len(candles),
-            "data_sha256": _sha256(candles_path),
-            "data_retained": False,
+            "data_sha256": data_files["15m"]["sha256"],
+            "data_retained": True,
+            "data_files": data_files,
             "candle_start": candles["open_time"].iloc[0].isoformat(),
             "candle_end": candles["open_time"].iloc[-1].isoformat(),
             "history_coverage": history_coverage,
@@ -94,7 +103,8 @@ def run_research(days: int = 190, data_dir: str = "data",
                 "candle_count": int(len(frame)),
                 "candle_start": frame["open_time"].iloc[0].isoformat(),
                 "candle_end": frame["open_time"].iloc[-1].isoformat(),
-                "data_sha256": hashlib.sha256(frame.to_csv(index=False).encode("utf-8")).hexdigest(),
+                "data_sha256": data_files[interval]["sha256"],
+                "data_file": data_files[interval]["path"],
                 "coverage": _history_coverage(frame, days),
             } for interval, frame in timeframe_candles.items()},
             "config_sha256": _sha256(Path(config_path)),
@@ -114,6 +124,3 @@ def run_research(days: int = 190, data_dir: str = "data",
         (root / "FAILED").write_text("Research run failed; inspect workflow logs.\n",
                                     encoding="utf-8")
         raise
-    finally:
-        if candles_path.exists():
-            candles_path.unlink()
