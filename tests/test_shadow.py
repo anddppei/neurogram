@@ -91,3 +91,51 @@ def test_settlement_cannot_be_applied_twice():
     )
     with pytest.raises(ValueError, match="Only pending"):
         settle_forecast(settled, future_close=10.3, settled_at="2026-12-24T13:15:00Z")
+
+
+def test_summary_counts_neutral_and_compounds_directional_results():
+    from neurogram.shadow import summarize_forecasts
+
+    first = create_forecast(
+        model_version="candidate-001", entry_time="2026-12-24T12:00:00Z",
+        entry_close=100.0, probability_up=0.9, threshold=0.63,
+    )
+    second = create_forecast(
+        model_version="candidate-001", entry_time="2026-12-24T13:00:00Z",
+        entry_close=100.0, probability_up=0.52, threshold=0.63,
+    )
+    third = create_forecast(
+        model_version="candidate-001", entry_time="2026-12-24T14:00:00Z",
+        entry_close=100.0, probability_up=0.1, threshold=0.63,
+    )
+    records = [
+        settle_forecast(first, future_close=101.0, settled_at="2026-12-24T13:00:00Z"),
+        settle_forecast(second, future_close=105.0, settled_at="2026-12-24T14:00:00Z"),
+        settle_forecast(third, future_close=99.0, settled_at="2026-12-24T15:00:00Z"),
+    ]
+    summary = summarize_forecasts(records)
+    assert summary["settled_forecasts"] == 3
+    assert summary["directional_trades"] == 2
+    assert summary["neutral_forecasts"] == 1
+    assert summary["wins"] == 2
+    assert summary["directional_hit_rate"] == 1.0
+    assert summary["compounded_net_return"] == pytest.approx(
+        (1 + records[0]["net_return"]) * (1 + records[2]["net_return"]) - 1
+    )
+    assert summary["status"] == "observational_only"
+
+
+def test_summary_rejects_pending_and_duplicate_records():
+    from neurogram.shadow import summarize_forecasts
+
+    pending = create_forecast(
+        model_version="candidate-001", entry_time="2026-12-24T12:00:00Z",
+        entry_close=10.0, probability_up=0.9, threshold=0.63,
+    )
+    with pytest.raises(ValueError, match="Only settled"):
+        summarize_forecasts([pending])
+    settled = settle_forecast(
+        pending, future_close=10.2, settled_at="2026-12-24T13:00:00Z"
+    )
+    with pytest.raises(ValueError, match="unique"):
+        summarize_forecasts([settled, settled])

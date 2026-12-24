@@ -112,3 +112,59 @@ def settle_forecast(
         "net_return": net_return,
         "directional_hit": bool(direction and direction * gross_return > 0),
     }
+
+
+def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize settled shadow records in entry-time order.
+
+    Neutral forecasts remain visible in coverage counts but are excluded from
+    directional trade metrics. Duplicate IDs and non-settled records are
+    rejected so callers cannot accidentally publish partial or double-counted
+    monitoring data.
+    """
+    seen: set[str] = set()
+    settled: list[dict[str, Any]] = []
+    for forecast in forecasts:
+        forecast_id = str(forecast.get("forecast_id", ""))
+        if not forecast_id or forecast_id in seen:
+            raise ValueError("Forecast IDs must be present and unique")
+        seen.add(forecast_id)
+        if forecast.get("symbol") != SYMBOL or forecast.get("interval") != "15m":
+            raise ValueError("Shadow evaluation is locked to GRAMUSDT 15m")
+        if forecast.get("status") != "settled":
+            raise ValueError("Only settled forecasts can be summarized")
+        if not math.isfinite(float(forecast["net_return"])):
+            raise ValueError("net_return must be finite")
+        if int(forecast["direction"]) not in (-1, 0, 1):
+            raise ValueError("direction must be -1, 0, or 1")
+        settled.append(forecast)
+
+    settled.sort(key=lambda item: (_utc(item["entry_time"]), item["forecast_id"]))
+    trades = [item for item in settled if int(item["direction"]) != 0]
+    wins = sum(bool(item["directional_hit"]) for item in trades)
+    equity = 1.0
+    peak = 1.0
+    max_drawdown = 0.0
+    for item in trades:
+        equity *= 1.0 + float(item["net_return"])
+        peak = max(peak, equity)
+        if peak > 0:
+            max_drawdown = max(max_drawdown, (peak - equity) / peak)
+
+    trade_count = len(trades)
+    return {
+        "symbol": SYMBOL,
+        "interval": "15m",
+        "settled_forecasts": len(settled),
+        "directional_trades": trade_count,
+        "neutral_forecasts": len(settled) - trade_count,
+        "wins": wins,
+        "directional_hit_rate": wins / trade_count if trade_count else None,
+        "mean_net_return": (
+            sum(float(item["net_return"]) for item in trades) / trade_count
+            if trade_count else None
+        ),
+        "compounded_net_return": equity - 1.0 if trade_count else None,
+        "max_drawdown": max_drawdown if trade_count else None,
+        "status": "observational_only",
+    }
