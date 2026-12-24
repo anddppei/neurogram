@@ -118,9 +118,9 @@ def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize settled shadow records in entry-time order.
 
     Neutral forecasts remain visible in coverage counts but are excluded from
-    directional trade metrics. Duplicate IDs and non-settled records are
-    rejected so callers cannot accidentally publish partial or double-counted
-    monitoring data.
+    directional trade metrics. Directional correctness and net profitability
+    are reported separately because a correct direction can still lose after
+    fees and slippage.
     """
     seen: set[str] = set()
     settled: list[dict[str, Any]] = []
@@ -133,15 +133,21 @@ def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
             raise ValueError("Shadow evaluation is locked to GRAMUSDT 15m")
         if forecast.get("status") != "settled":
             raise ValueError("Only settled forecasts can be summarized")
-        if not math.isfinite(float(forecast["net_return"])):
-            raise ValueError("net_return must be finite")
+        net_return = float(forecast["net_return"])
+        if not math.isfinite(net_return) or net_return <= -1.0:
+            raise ValueError("net_return must be finite and greater than -1")
         if int(forecast["direction"]) not in (-1, 0, 1):
             raise ValueError("direction must be -1, 0, or 1")
+        if not isinstance(forecast["directional_hit"], bool):
+            raise ValueError("directional_hit must be boolean")
         settled.append(forecast)
 
     settled.sort(key=lambda item: (_utc(item["entry_time"]), item["forecast_id"]))
     trades = [item for item in settled if int(item["direction"]) != 0]
-    wins = sum(bool(item["directional_hit"]) for item in trades)
+    directional_hits = sum(bool(item["directional_hit"]) for item in trades)
+    net_wins = sum(float(item["net_return"]) > 0 for item in trades)
+    gains = sum(float(item["net_return"]) for item in trades if item["net_return"] > 0)
+    losses = -sum(float(item["net_return"]) for item in trades if item["net_return"] < 0)
     equity = 1.0
     peak = 1.0
     max_drawdown = 0.0
@@ -158,12 +164,15 @@ def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
         "settled_forecasts": len(settled),
         "directional_trades": trade_count,
         "neutral_forecasts": len(settled) - trade_count,
-        "wins": wins,
-        "directional_hit_rate": wins / trade_count if trade_count else None,
+        "directional_hits": directional_hits,
+        "directional_hit_rate": directional_hits / trade_count if trade_count else None,
+        "wins": net_wins,
+        "net_win_rate": net_wins / trade_count if trade_count else None,
         "mean_net_return": (
             sum(float(item["net_return"]) for item in trades) / trade_count
             if trade_count else None
         ),
+        "net_profit_factor": gains / losses if losses > 0 else None,
         "compounded_net_return": equity - 1.0 if trade_count else None,
         "max_drawdown": max_drawdown if trade_count else None,
         "status": "observational_only",

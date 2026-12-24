@@ -139,3 +139,22 @@ def test_summary_rejects_pending_and_duplicate_records():
     )
     with pytest.raises(ValueError, match="unique"):
         summarize_forecasts([settled, settled])
+
+
+def test_summary_separates_directional_hits_from_net_wins():
+    from neurogram.shadow import summarize_forecasts
+
+    forecast = create_forecast(
+        model_version="candidate-001", entry_time="2026-12-24T16:00:00Z",
+        entry_close=100.0, probability_up=0.9, threshold=0.63,
+    )
+    # Correct direction, but the 0.05% move is smaller than round-trip costs.
+    settled = settle_forecast(
+        forecast, future_close=100.05, settled_at="2026-12-24T17:00:00Z"
+    )
+    summary = summarize_forecasts([settled])
+    assert summary["directional_hits"] == 1
+    assert summary["directional_hit_rate"] == 1.0
+    assert summary["wins"] == 0
+    assert summary["net_win_rate"] == 0.0
+    assert summary["net_profit_factor"] is None
