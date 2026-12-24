@@ -62,3 +62,27 @@ def test_candle_validation_rejects_duplicate_timestamps():
     })
     with pytest.raises(ValueError, match="duplicate"):
         _validate_candles(frame)
+
+
+def test_validation_threshold_selection_fails_closed_when_no_candidate_passes():
+    from neurogram.training import _select_validation_threshold
+    frame = pd.DataFrame({"close": np.linspace(100.0, 90.0, 500)})
+    indices = np.arange(0, 400, 1)
+    probabilities = np.full(len(indices), 0.5)
+    result = _select_validation_threshold(frame, indices, probabilities,
+                                          0.0005, 0.0002, 4, minimum_trades=10)
+    assert result["status"] == "blocked"
+    assert result["selected_threshold"] is None
+    assert result["reason"].startswith("No validation threshold")
+
+
+def test_validation_threshold_selection_records_candidates_without_test_input():
+    from neurogram.training import _select_validation_threshold
+    frame = pd.DataFrame({"close": np.linspace(100.0, 130.0, 500)})
+    indices = np.arange(0, 400, 1)
+    probabilities = np.full(len(indices), 0.9)
+    result = _select_validation_threshold(frame, indices, probabilities,
+                                          0.0, 0.0, 1, minimum_trades=10)
+    assert len(result["candidates"]) == 8
+    assert all(item["trades"] >= 0 for item in result["candidates"])
+    assert result["status"] in {"blocked", "eligible_for_paper_forward"}

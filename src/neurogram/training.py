@@ -59,6 +59,47 @@ def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.n
     }
 
 
+
+def _select_validation_threshold(frame: pd.DataFrame, indices: np.ndarray,
+                                 probabilities: np.ndarray, fee: float,
+                                 slippage: float, horizon: int,
+                                 minimum_trades: int = 30) -> dict:
+    """Select a trading threshold using validation data only; fail closed."""
+    candidates = sorted({0.52, 0.55, 0.58, 0.60, 0.63, 0.66, 0.70, 0.75})
+    results = []
+    for threshold in candidates:
+        metrics = _paper_metrics(frame, indices, probabilities, threshold,
+                                 fee, slippage, horizon)
+        results.append({"threshold": threshold, **metrics})
+    eligible = [item for item in results
+                if item["trades"] >= minimum_trades
+                and item["net_return"] > 0
+                and item["profit_factor"] > 1.0
+                and item["max_drawdown"] <= 0.15]
+    if not eligible:
+        return {
+            "status": "blocked",
+            "selected_threshold": None,
+            "minimum_trades": minimum_trades,
+            "requirements": {"net_return_gt": 0.0, "profit_factor_gt": 1.0,
+                             "max_drawdown_lte": 0.15},
+            "candidates": results,
+            "reason": "No validation threshold passed all risk and profitability gates",
+        }
+    best = max(eligible, key=lambda item: (item["net_return"], item["profit_factor"],
+                                           -item["max_drawdown"]))
+    return {
+        "status": "eligible_for_paper_forward",
+        "selected_threshold": best["threshold"],
+        "minimum_trades": minimum_trades,
+        "requirements": {"net_return_gt": 0.0, "profit_factor_gt": 1.0,
+                         "max_drawdown_lte": 0.15},
+        "selected_validation_metrics": best,
+        "candidates": results,
+        "reason": "Threshold selected on validation only; test was not used for selection",
+    }
+
+
 def _validate_candles(frame: pd.DataFrame) -> None:
     """Reject malformed or discontinuous 15m candles before building sequences."""
     values = frame[["open", "high", "low", "close", "volume"]].to_numpy(dtype=float)
@@ -188,18 +229,30 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         val_prob = torch.softmax(model(val_x), dim=1)[:, 1].numpy()
         test_prob = torch.softmax(model(test_x), dim=1)[:, 1].numpy()
 
-    threshold = float(cfg["evaluation"]["probability_threshold"])
     fee = float(cfg["evaluation"]["fee_rate_per_side"])
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
+    close_frame = pd.DataFrame({"close": closes})
+    threshold_selection = _select_validation_threshold(
+        close_frame, val_targets, val_prob, fee, slippage, horizon)
+    selected_threshold = threshold_selection["selected_threshold"]
+    if selected_threshold is None:
+        blocked_metrics = {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
+                           "profit_factor": 0.0, "max_drawdown": 0.0,
+                           "status": "blocked_no_validation_threshold"}
+        validation_paper = blocked_metrics.copy()
+        test_paper = blocked_metrics.copy()
+    else:
+        validation_paper = _paper_metrics(close_frame, val_targets, val_prob,
+                                          selected_threshold, fee, slippage, horizon)
+        test_paper = _paper_metrics(close_frame, test_targets, test_prob,
+                                    selected_threshold, fee, slippage, horizon)
     validation = {
         "classification": classification_metrics(y[val_targets], val_prob),
-        "paper": _paper_metrics(pd.DataFrame({"close": closes}), val_targets, val_prob,
-                                threshold, fee, slippage, horizon),
+        "paper": validation_paper,
     }
     test = {
         "classification": classification_metrics(y[test_targets], test_prob),
-        "paper": _paper_metrics(pd.DataFrame({"close": closes}), test_targets, test_prob,
-                                threshold, fee, slippage, horizon),
+        "paper": test_paper,
     }
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -209,7 +262,8 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "symbol": "GRAMUSDT", "interval": "15m", "paper_only": True,
         "rows": int(n), "features": list(features.columns), "sequence_length": seq_len,
-        "horizon_bars": horizon, "threshold": threshold,
+        "horizon_bars": horizon, "threshold": selected_threshold,
+        "threshold_selection": threshold_selection,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
         "sample_counts": {"train": len(train_targets), "validation": len(val_targets),
                           "test": len(test_targets)},
