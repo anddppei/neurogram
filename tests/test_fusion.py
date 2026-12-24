@@ -5,7 +5,8 @@ import pytest
 from neurogram.fusion import (
     build_fusion_features,
     build_mathematical_features,
-    classify_fusion_signal,\n    build_multi_timeframe_features,
+    classify_fusion_signal,
+    build_multi_timeframe_features,
 )
 
 
