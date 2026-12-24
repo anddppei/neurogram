@@ -340,10 +340,11 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                       "reason": "Historical holdout is retired and is not re-evaluated"}
         test = test_paper.copy()
     elif selected_threshold is None:
-        test_paper = blocked_metrics.copy()
-        test = {"classification": classification_metrics(y[test_inference_indices][test_labeled_mask],
-                                                           np.zeros(int(test_labeled_mask.sum()))),
-                "paper": test_paper}
+        # Validation did not authorize a threshold, so test data is not evaluated.
+        # Do not fabricate a zero-probability classification report as a placeholder.
+        test_paper = {"status": "not_evaluated_validation_blocked",
+                      "reason": "Validation produced no eligible threshold"}
+        test = test_paper.copy()
     else:
         test_paper = _paper_metrics(close_frame, test_inference_indices, test_prob,
                                     selected_threshold, fee, slippage, horizon)
