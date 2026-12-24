@@ -141,3 +141,18 @@ def test_no_trade_when_risk_escalation_status_is_unknown():
     snapshot = valid_snapshot()
     snapshot["risk_governor"].pop("risk_escalation_detected")
     assert decide(snapshot)["action"] == "NO TRADE"
+
+
+
+def test_policy_cannot_weaken_safety_thresholds():
+    snapshot = valid_snapshot()
+    snapshot["scenarios"][0]["probability"] = 0.58
+    snapshot["scenarios"][1]["probability"] = 0.20
+    result = decide(snapshot, {
+        "minimum_probability": 0.10,
+        "minimum_probability_margin": 0.01,
+        "minimum_data_quality": 0.10,
+        "minimum_net_edge": 0.0,
+    })
+    assert result["action"] == "NO TRADE"
+    assert "best_directional_probability_below_threshold" in result["reasons"]
