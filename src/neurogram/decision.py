@@ -41,7 +41,8 @@ def decide(snapshot: dict, policy: dict | None = None) -> dict:
 
     Each directional scenario contains action, probability, expected_net_edge,
     supporting_evidence, contradicting_evidence, invalidation, and horizon_bars.
-    The independent risk governor contains approved, risk_fraction, max_risk_fraction.
+    The independent risk governor contains approved, risk_fraction, max_risk_fraction,
+    and risk_escalation_detected (must be explicitly false).
     """
     rules = {
         "minimum_probability": 0.60,
@@ -77,6 +78,8 @@ def decide(snapshot: dict, policy: dict | None = None) -> dict:
         reasons.append("independent_risk_governor_not_approved")
         risk_fraction = 0.0
     else:
+        if governor.get("risk_escalation_detected") is not False:
+            reasons.append("risk_escalation_or_post_loss_behavior_detected_or_unknown")
         risk_fraction = governor.get("risk_fraction")
         max_risk = governor.get("max_risk_fraction")
         if (not _is_nonnegative(risk_fraction) or not _is_nonnegative(max_risk)
