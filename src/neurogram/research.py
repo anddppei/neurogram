@@ -46,8 +46,8 @@ def run_research(days: int = 190, data_dir: str = "data",
                  config_path: str = "configs/default.yaml",
                  source: str = "okx") -> dict:
     """Download closed GRAMUSDT 15m candles and create an immutable run folder."""
-    if source not in {"binance", "okx"}:
-        raise ValueError("source must be 'binance' or 'okx'")
+    if source != "okx":
+        raise ValueError("NEUROGRAM research is locked to the OKX GRAM-USDT-SWAP market")
     cfg = load_config(config_path)
     if cfg["market"]["symbol"] != "GRAMUSDT" or cfg["market"]["interval"] != "15m":
         raise ValueError("NEUROGRAM research is locked to GRAMUSDT 15m")

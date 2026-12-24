@@ -1,7 +1,7 @@
 market:
   symbol: GRAMUSDT
   interval: 15m
-  history_days: 180
+  history_days: 190
   limit_per_request: 1000
 
 features:
