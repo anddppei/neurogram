@@ -35,7 +35,7 @@ def _history_coverage(candles, requested_days: int) -> dict:
         "coverage_ratio": round(ratio, 4),
         "status": "complete" if complete else "partial",
         "warning": None if complete else (
-            "Exchange archive contains less history than requested; "
+            "Exchange history contains less data than requested; "
             "results must not be described as a full requested-period study."
         ),
     }
@@ -43,8 +43,11 @@ def _history_coverage(candles, requested_days: int) -> dict:
 
 def run_research(days: int = 180, data_dir: str = "data",
                  runs_dir: str = "artifacts/runs",
-                 config_path: str = "configs/default.yaml") -> dict:
+                 config_path: str = "configs/default.yaml",
+                 source: str = "binance") -> dict:
     """Download closed GRAMUSDT 15m candles and create an immutable run folder."""
+    if source not in {"binance", "okx"}:
+        raise ValueError("source must be 'binance' or 'okx'")
     cfg = load_config(config_path)
     if cfg["market"]["symbol"] != "GRAMUSDT" or cfg["market"]["interval"] != "15m":
         raise ValueError("NEUROGRAM research is locked to GRAMUSDT 15m")
@@ -52,7 +55,7 @@ def run_research(days: int = 180, data_dir: str = "data",
         raise ValueError("Research automation is paper-only")
 
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    run_id = f"gramusdt-15m-{stamp}"
+    run_id = f"gramusdt-15m-{source}-{stamp}"
     root = Path(runs_dir) / run_id
     root.mkdir(parents=True, exist_ok=False)
     data_root = Path(data_dir)
@@ -60,13 +63,14 @@ def run_research(days: int = 180, data_dir: str = "data",
     candles_path = data_root / f"{run_id}.csv"
 
     try:
-        candles = download_klines(days=days, interval="15m")
+        candles = download_klines(days=days, interval="15m", source=source)
         if len(candles) < 1000:
             raise ValueError("Downloaded history has fewer than 1,000 closed candles")
         candles.to_csv(candles_path, index=False)
         result = train_experiment(str(candles_path), config_path, str(root))
         history_coverage = _history_coverage(candles, days)
         result["history_coverage"] = history_coverage
+        result["data_source"] = source
         (root / "experiment.json").write_text(
             json.dumps(result, indent=2), encoding="utf-8"
         )
@@ -75,6 +79,8 @@ def run_research(days: int = 180, data_dir: str = "data",
             "created_at": datetime.now(UTC).isoformat(),
             "symbol": "GRAMUSDT",
             "interval": "15m",
+            "data_source": source,
+            "source_instrument": "GRAM-USDT-SWAP" if source == "okx" else "GRAMUSDT",
             "history_days_requested": days,
             "candle_count": len(candles),
             "data_sha256": _sha256(candles_path),
@@ -96,7 +102,6 @@ def run_research(days: int = 180, data_dir: str = "data",
         )
         return manifest
     except Exception:
-        # Keep failed-run diagnostics, but never leave a partial run looking successful.
         (root / "FAILED").write_text("Research run failed; inspect workflow logs.\n",
                                     encoding="utf-8")
         raise

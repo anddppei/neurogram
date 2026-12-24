@@ -13,6 +13,14 @@ on:
         description: Closed-candle history window in days
         required: false
         default: "365"
+      source:
+        description: Single exchange source (never merged)
+        required: true
+        type: choice
+        options:
+          - okx
+          - binance
+        default: okx
   schedule:
     - cron: "17 3 * * 1"
 permissions:
@@ -36,7 +44,8 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: |
           DAYS="${{ inputs.days || '365' }}"
-          neurogram run --days "$DAYS"
+          SOURCE="${{ inputs.source || 'okx' }}"
+          neurogram run --days "$DAYS" --source "$SOURCE"
       - name: Upload versioned research run
         if: always()
         uses: actions/upload-artifact@v4

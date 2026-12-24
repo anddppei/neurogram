@@ -1,18 +1,22 @@
-"""Historical Binance USDⓈ-M Futures candles from the public archive."""
+"""Historical GRAMUSDT 15m candles from public Binance and OKX market data."""
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+from time import sleep
 from zipfile import ZipFile
 
 import pandas as pd
 import requests
 
 ARCHIVE_BASE = "https://data.binance.vision/data/futures/um"
+OKX_API_BASE = "https://www.okx.com/api/v5/market/history-candles"
 ALLOWED_SYMBOL = "GRAMUSDT"
+OKX_INSTRUMENT = "GRAM-USDT-SWAP"
 COLUMNS = [
     "open_time", "open", "high", "low", "close", "volume",
     "close_time", "quote_volume", "trades", "taker_base", "taker_quote", "ignore",
 ]
 PRICE_COLUMNS = ["open", "high", "low", "close", "volume", "quote_volume"]
+OUTPUT_COLUMNS = ["open_time", "open", "high", "low", "close", "volume", "quote_volume"]
 
 
 def _month_range(start: date, end: date):
@@ -40,21 +44,23 @@ def _read_archive(url: str) -> pd.DataFrame | None:
             return pd.read_csv(csv_file, header=None, names=COLUMNS)
 
 
-def download_klines(days: int = 180, interval: str = "15m") -> pd.DataFrame:
-    """Load closed GRAMUSDT 15m candles from monthly and daily public archives."""
-    if days < 1 or days > 3650:
-        raise ValueError("days must be between 1 and 3650")
-    if interval != "15m":
-        raise ValueError("NEUROGRAM data collection is locked to the 15m interval")
+def _finalize_candles(frame: pd.DataFrame, start_ms: int, now_ms: int) -> pd.DataFrame:
+    for col in PRICE_COLUMNS:
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    frame["open_time_ms"] = pd.to_numeric(frame["open_time_ms"], errors="coerce")
+    frame = frame.dropna(subset=["open_time_ms", *PRICE_COLUMNS])
+    frame = frame[
+        (frame["open_time_ms"] >= start_ms) & (frame["open_time_ms"] < now_ms)
+    ].copy()
+    frame["open_time"] = pd.to_datetime(frame["open_time_ms"], unit="ms", utc=True)
+    frame = frame.sort_values("open_time").drop_duplicates("open_time", keep="last")
+    return frame.reset_index(drop=True)[OUTPUT_COLUMNS]
 
-    now = datetime.now(timezone.utc)
-    start = now - timedelta(days=days)
+
+def _download_binance(start: datetime, now: datetime, interval: str) -> pd.DataFrame:
     start_date = start.date()
     today = now.date()
     frames = []
-
-    # Completed months use compact monthly archives. The current month is
-    # loaded from daily files because its monthly archive is not yet final.
     previous_month_end = date(today.year, today.month, 1) - timedelta(days=1)
     if start_date <= previous_month_end:
         for month in _month_range(start_date, previous_month_end):
@@ -67,8 +73,7 @@ def download_klines(days: int = 180, interval: str = "15m") -> pd.DataFrame:
                 frames.append(frame)
 
     current_month_start = date(today.year, today.month, 1)
-    daily_start = max(start_date, current_month_start)
-    day = daily_start
+    day = max(start_date, current_month_start)
     yesterday = today - timedelta(days=1)
     while day <= yesterday:
         url = (
@@ -85,19 +90,94 @@ def download_klines(days: int = 180, interval: str = "15m") -> pd.DataFrame:
             "Binance public archive returned no GRAMUSDT USD-M Futures candles "
             "for the requested period"
         )
-
     frame = pd.concat(frames, ignore_index=True)
-    for col in PRICE_COLUMNS:
-        frame[col] = pd.to_numeric(frame[col], errors="coerce")
     frame["open_time_ms"] = pd.to_numeric(frame["open_time"], errors="coerce")
-    frame["close_time_ms"] = pd.to_numeric(frame["close_time"], errors="coerce")
+    return _finalize_candles(frame, int(start.timestamp() * 1000),
+                             int(now.timestamp() * 1000))
+
+
+def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame:
+    """Page backwards through OKX's public historical-candles endpoint.
+
+    OKX swap volume fields are contracts, base currency, and quote currency.
+    The model's volume feature receives base-currency volume (volCcy), while
+    quote_volume receives quote-currency volume (volCcyQuote), matching the
+    economic units used by the Binance dataset as closely as the API allows.
+    """
+    if interval != "15m":
+        raise ValueError("NEUROGRAM data collection is locked to the 15m interval")
+
     start_ms = int(start.timestamp() * 1000)
     now_ms = int(now.timestamp() * 1000)
-    frame = frame[
-        (frame["open_time_ms"] >= start_ms) & (frame["close_time_ms"] < now_ms)
-    ].copy()
-    frame["open_time"] = pd.to_datetime(frame["open_time_ms"], unit="ms", utc=True)
-    frame = frame.sort_values("open_time").reset_index(drop=True)
-    return frame[
-        ["open_time", "open", "high", "low", "close", "volume", "quote_volume"]
-    ]
+    cursor = None
+    rows = []
+    seen_cursors = set()
+
+    while True:
+        params = {"instId": OKX_INSTRUMENT, "bar": "15m", "limit": "100"}
+        if cursor is not None:
+            params["after"] = str(cursor)
+        response = requests.get(OKX_API_BASE, params=params, timeout=30)
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("code") != "0":
+            raise RuntimeError(
+                f"OKX history-candles error {payload.get('code')}: "
+                f"{payload.get('msg', 'unknown error')}"
+            )
+        page = payload.get("data") or []
+        if not page:
+            break
+
+        page_oldest = None
+        for item in page:
+            if len(item) < 9:
+                raise RuntimeError("Unexpected OKX candle schema; expected 9 fields")
+            ts = int(item[0])
+            page_oldest = ts if page_oldest is None else min(page_oldest, ts)
+            if item[8] != "1":
+                continue
+            # OKX: ts, o, h, l, c, vol(contracts), volCcy(base), volCcyQuote(quote), confirm
+            rows.append({
+                "open_time_ms": ts,
+                "open": item[1],
+                "high": item[2],
+                "low": item[3],
+                "close": item[4],
+                "volume": item[6],
+                "quote_volume": item[7],
+            })
+
+        if page_oldest is None or page_oldest <= start_ms:
+            break
+        if page_oldest in seen_cursors:
+            raise RuntimeError("OKX history pagination stopped advancing")
+        seen_cursors.add(page_oldest)
+        cursor = page_oldest
+        # Endpoint limit is 20 requests per 2 seconds per IP.
+        sleep(0.11)
+
+    if not rows:
+        raise RuntimeError(
+            f"OKX returned no completed {OKX_INSTRUMENT} 15m candles "
+            "for the requested period"
+        )
+    return _finalize_candles(pd.DataFrame(rows), start_ms, now_ms)
+
+
+def download_klines(
+    days: int = 180, interval: str = "15m", source: str = "binance"
+) -> pd.DataFrame:
+    """Load closed GRAMUSDT 15m candles from one exchange, never mix venues."""
+    if days < 1 or days > 3650:
+        raise ValueError("days must be between 1 and 3650")
+    if interval != "15m":
+        raise ValueError("NEUROGRAM data collection is locked to the 15m interval")
+    if source not in {"binance", "okx"}:
+        raise ValueError("source must be 'binance' or 'okx'")
+
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(days=days)
+    if source == "okx":
+        return _download_okx(start, now, interval)
+    return _download_binance(start, now, interval)
