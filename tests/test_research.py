@@ -18,7 +18,7 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
         "open": [1.0] * 1000, "high": [1.1] * 1000, "low": [0.9] * 1000,
         "close": [1.0] * 1000, "volume": [10.0] * 1000,
     })
-    monkeypatch.setattr(research, "download_klines", lambda **_kwargs: candles)
+    monkeypatch.setattr(research, "download_multi_timeframe", lambda **_kwargs: {\n        "15m": candles, "1H": candles.iloc[::4].reset_index(drop=True)\n    })
 
     def fake_train(_data, _config, output):
         (tmp_path / output / "model.pt").write_bytes(b"model")
