@@ -87,7 +87,7 @@ def test_okx_accepts_all_configured_timeframes(monkeypatch):
     assert ALLOWED_INTERVALS == ("1m", "5m", "15m", "1H", "4H", "1D", "1W")
     now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
     start = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
-    ts = int((now.timestamp() - 60) * 1000)
+    ts = int(start.timestamp() * 1000)
     calls = []
 
     def fake_get(url, params, timeout):
