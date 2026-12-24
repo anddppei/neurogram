@@ -20,7 +20,13 @@ def build_features(candles: pd.DataFrame) -> pd.DataFrame:
     avg_gain = gain.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     avg_loss = loss.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     rs = avg_gain / avg_loss.replace(0, np.nan)
-    out["rsi_14"] = (100 - 100 / (1 + rs)) / 100
+    rsi = (100 - 100 / (1 + rs)) / 100
+    # Define RSI at degenerate windows: gains-only -> 1, losses-only -> 0,
+    # and a completely flat window -> neutral 0.5.
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 1.0)
+    rsi = rsi.mask((avg_gain == 0) & (avg_loss > 0), 0.0)
+    rsi = rsi.mask((avg_gain == 0) & (avg_loss == 0), 0.5)
+    out["rsi_14"] = rsi
     prev_close = close.shift(1)
     tr = pd.concat([(high-low), (high-prev_close).abs(), (low-prev_close).abs()], axis=1).max(axis=1)
     out["atr_pct_14"] = tr.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / close
