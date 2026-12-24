@@ -14,6 +14,7 @@ def valid_snapshot():
         "counter_evidence_reviewed": True,
         "risk_governor": {
             "approved": True,
+            "risk_escalation_detected": False,
             "risk_fraction": 0.002,
             "max_risk_fraction": 0.005,
         },
@@ -125,4 +126,18 @@ def test_no_trade_for_any_other_symbol():
 def test_no_trade_when_supporting_evidence_is_missing():
     snapshot = valid_snapshot()
     snapshot["scenarios"][0]["supporting_evidence"] = []
+    assert decide(snapshot)["action"] == "NO TRADE"
+
+
+def test_no_trade_when_risk_escalation_or_revenge_behavior_is_detected():
+    snapshot = valid_snapshot()
+    snapshot["risk_governor"]["risk_escalation_detected"] = True
+    result = decide(snapshot)
+    assert result["action"] == "NO TRADE"
+    assert "risk_escalation_or_post_loss_behavior_detected_or_unknown" in result["reasons"]
+
+
+def test_no_trade_when_risk_escalation_status_is_unknown():
+    snapshot = valid_snapshot()
+    snapshot["risk_governor"].pop("risk_escalation_detected")
     assert decide(snapshot)["action"] == "NO TRADE"
