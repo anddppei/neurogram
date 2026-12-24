@@ -164,3 +164,32 @@ def test_class_weight_correction_rejects_invalid_weights_and_probabilities():
         _correct_class_weighted_probabilities(np.array([0.5]), np.array([1.0]))
     with pytest.raises(ValueError, match="probabilities"):
         _correct_class_weighted_probabilities(np.array([1.2]), np.array([1.0, 1.0]))
+
+
+def test_walk_forward_folds_are_expanding_and_purged_inside_training_only():
+    from neurogram.training import _build_walk_forward_folds
+
+    targets = np.arange(63, 700)
+    folds = _build_walk_forward_folds(
+        targets, train_end=700, sequence_length=64, horizon=4,
+        n_splits=3, min_train_fraction=0.4,
+    )
+    assert len(folds) == 3
+    previous_train_size = 0
+    for fold in folds:
+        train = fold["train_targets"]
+        validation = fold["validation_targets"]
+        assert len(train) > previous_train_size
+        assert train.max() < fold["validation_start"] - 4
+        assert validation.min() >= fold["validation_start"]
+        assert validation.max() < fold["validation_end"]
+        assert fold["validation_end"] <= 700 - 4
+        previous_train_size = len(train)
+
+
+def test_walk_forward_fold_builder_rejects_invalid_configuration():
+    import pytest
+    from neurogram.training import _build_walk_forward_folds
+
+    with pytest.raises(ValueError, match="n_splits"):
+        _build_walk_forward_folds(np.arange(100), 200, 64, 4, n_splits=1)

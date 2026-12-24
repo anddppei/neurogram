@@ -34,6 +34,43 @@ def _inference_indices(start: int, end: int, horizon: int, sequence_length: int)
     return np.arange(first, stop, dtype=int)
 
 
+def _build_walk_forward_folds(eligible_targets: np.ndarray, train_end: int,
+                               sequence_length: int, horizon: int,
+                               n_splits: int = 3, min_train_fraction: float = 0.5) -> list[dict]:
+    """Build expanding, chronological folds wholly inside the training partition.
+
+    Validation outcomes are purged at each fold boundary. Feature sequences may
+    look backward across the boundary (as they would in production), but labels
+    used for fitting must finish before the validation segment begins.
+    """
+    targets = np.asarray(eligible_targets, dtype=int)
+    if n_splits < 2 or not 0 < min_train_fraction < 1:
+        raise ValueError("walk-forward folds require >=2 splits and a train fraction in (0, 1)")
+    if sequence_length < 1 or horizon < 1 or train_end < 1:
+        raise ValueError("sequence_length, horizon, and train_end must be positive")
+    first_validation = max(sequence_length, int(train_end * min_train_fraction))
+    boundaries = np.linspace(first_validation, train_end, n_splits + 1, dtype=int)
+    folds = []
+    for fold_id in range(n_splits):
+        start, end = int(boundaries[fold_id]), int(boundaries[fold_id + 1])
+        if end <= start:
+            continue
+        train = targets[(targets >= sequence_length - 1) & (targets < start - horizon)]
+        validation = targets[(targets >= start) & (targets < end - horizon)]
+        if len(train) == 0 or len(validation) == 0:
+            continue
+        folds.append({
+            "fold": fold_id + 1,
+            "train_start": int(sequence_length - 1),
+            "train_end": start - horizon,
+            "validation_start": start,
+            "validation_end": end - horizon,
+            "train_targets": train,
+            "validation_targets": validation,
+        })
+    return folds
+
+
 def _correct_class_weighted_probabilities(probabilities: np.ndarray,
                                            class_weights: np.ndarray) -> np.ndarray:
     """Undo the posterior distortion introduced by weighted cross-entropy.
