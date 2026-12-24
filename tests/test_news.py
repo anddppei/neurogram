@@ -59,11 +59,12 @@ def test_news_rejects_unsupported_categories():
 
 def test_event_study_uses_only_forward_returns():
     candles = pd.DataFrame({
-        "open_time": pd.date_range("2026-01-01", periods=100, freq="15min", tz="UTC"),
-        "close": [100.0 + i for i in range(100)],
+        "open_time": pd.date_range("2026-01-01", periods=80, freq="15min", tz="UTC"),
+        "close": [100.0 + i for i in range(80)],
     })
     result = event_study(candles, [_event()])[0]
     assert result["available_candle_index"] == 0
     assert result["return_1h"] == pytest.approx(104 / 100 - 1)
     assert result["return_4h"] == pytest.approx(116 / 100 - 1)
     assert result["return_24h"] is None
+}
