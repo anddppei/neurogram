@@ -46,7 +46,7 @@ def _build_walk_forward_folds(eligible_targets: np.ndarray, train_end: int,
     """
     targets = np.asarray(eligible_targets, dtype=int)
     if n_splits < 2 or not 0 < min_train_fraction < 1:
-        raise ValueError("walk-forward folds require >=2 splits and a train fraction in (0, 1)")
+        raise ValueError("n_splits must be >=2 and min_train_fraction must be in (0, 1)")
     if sequence_length < 1 or horizon < 1 or train_end < 1:
         raise ValueError("sequence_length, horizon, and train_end must be positive")
     first_validation = max(sequence_length, int(train_end * min_train_fraction))
