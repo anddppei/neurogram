@@ -193,3 +193,30 @@ def test_walk_forward_fold_builder_rejects_invalid_configuration():
 
     with pytest.raises(ValueError, match="n_splits"):
         _build_walk_forward_folds(np.arange(100), 200, 64, 4, n_splits=1)
+
+
+def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
+    from neurogram.training import _run_walk_forward_research
+
+    rng = np.random.default_rng(7)
+    rows, feature_count = 420, 5
+    x_raw = rng.normal(size=(rows, feature_count)).astype(np.float32)
+    y = np.where(x_raw[:, 0] > 0, 1.0, 0.0)
+    y[::7] = np.nan
+    closes = 100 * np.cumprod(1 + rng.normal(0, 0.002, size=rows))
+    cfg = {"training": {
+        "walk_forward_splits": 3, "walk_forward_min_train_fraction": 0.4,
+        "seed": 11, "batch_size": 32, "epochs": 2, "patience": 1,
+        "hidden_size": 8, "learning_rate": 0.001,
+    }, "evaluation": {"probability_threshold": 0.60}}
+    result = _run_walk_forward_research(
+        x_raw, y, closes, train_end=360, seq_len=12, horizon=2,
+        cfg=cfg, fee=0.0005, slippage=0.0002)
+    assert result["status"] == "completed"
+    assert result["fold_count"] == 3
+    for fold in result["folds"]:
+        assert fold["scaler_fit_end_exclusive"] == fold["validation_start"] - 2
+        assert fold["train_target_end"] < fold["validation_start"] - 2
+        assert "classification" in fold["gru"]
+        assert "classification" in fold["logistic_baseline"]
+        assert fold["gru"]["paper_fixed_threshold"]["trades"] >= 0

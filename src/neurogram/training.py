@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
@@ -122,6 +123,106 @@ def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.n
         "net_return": float(equity[-1] - 1),
         "profit_factor": float(gains / losses) if losses > 0 else (999.0 if gains > 0 else 0.0),
         "max_drawdown": float(abs(drawdown.min())),
+    }
+
+
+def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndarray,
+                               train_end: int, seq_len: int, horizon: int,
+                               cfg: dict, fee: float, slippage: float) -> dict:
+    """Compare fold-local GRU and logistic baseline on expanding train-only folds."""
+    eligible = np.flatnonzero(np.isfinite(y))
+    folds = _build_walk_forward_folds(
+        eligible, train_end, seq_len, horizon,
+        n_splits=int(cfg["training"].get("walk_forward_splits", 3)),
+        min_train_fraction=float(cfg["training"].get("walk_forward_min_train_fraction", 0.5)),
+    )
+    results = []
+    for fold in folds:
+        train_targets, validation_targets = fold["train_targets"], fold["validation_targets"]
+        scaler_end = int(fold["validation_start"] - horizon)
+        scaler = StandardScaler().fit(x_raw[:scaler_end])
+        x_scaled = scaler.transform(x_raw).astype(np.float32)
+        train_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in train_targets])
+        validation_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in validation_targets])
+        train_labels, validation_labels = y[train_targets].astype(np.int64), y[validation_targets].astype(np.int64)
+
+        baseline = LogisticRegression(max_iter=500, class_weight="balanced",
+                                      random_state=int(cfg["training"]["seed"]))
+        baseline.fit(x_scaled[train_targets, :], train_labels)
+        baseline_prob = baseline.predict_proba(x_scaled[validation_targets, :])[:, 1]
+
+        _seed_everything(int(cfg["training"]["seed"]) + int(fold["fold"]))
+        train_x, train_y = torch.from_numpy(train_sequences), torch.from_numpy(train_labels)
+        validation_x, validation_y = torch.from_numpy(validation_sequences), torch.from_numpy(validation_labels)
+        loader = DataLoader(TensorDataset(train_x, train_y),
+                            batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
+        counts = np.bincount(train_labels, minlength=2).astype(float)
+        weights = counts.sum() / np.maximum(counts, 1)
+        weights = weights / weights.mean()
+        criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
+        model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
+        optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg["training"]["learning_rate"]))
+        best_loss, best_state, stale, best_epoch = float("inf"), None, 0, 0
+        patience = int(cfg["training"]["patience"])
+        for epoch in range(int(cfg["training"]["epochs"])):
+            model.train()
+            for batch_x, batch_y in loader:
+                optimizer.zero_grad(set_to_none=True)
+                loss = criterion(model(batch_x), batch_y)
+                loss.backward()
+                nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimizer.step()
+            model.eval()
+            with torch.no_grad():
+                validation_loss = float(criterion(model(validation_x), validation_y))
+            if validation_loss < best_loss - 1e-5:
+                best_loss, stale, best_epoch = validation_loss, 0, epoch + 1
+                best_state = {key: value.detach().clone() for key, value in model.state_dict().items()}
+            else:
+                stale += 1
+                if stale >= patience:
+                    break
+        if best_state is None:
+            raise RuntimeError(f"Walk-forward fold {fold['fold']} produced no checkpoint")
+        model.load_state_dict(best_state)
+        model.eval()
+        with torch.no_grad():
+            gru_prob = torch.softmax(model(validation_x), dim=1)[:, 1].numpy()
+        gru_prob = _correct_class_weighted_probabilities(gru_prob, weights)
+
+        fold_start, fold_end = int(fold["validation_start"]), int(fold["validation_end"])
+        inference_indices = _inference_indices(fold_start, fold_end + horizon, horizon, seq_len)
+        inference_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in inference_indices])
+        with torch.no_grad():
+            gru_inference_prob = torch.softmax(model(torch.from_numpy(inference_sequences)), dim=1)[:, 1].numpy()
+        gru_inference_prob = _correct_class_weighted_probabilities(gru_inference_prob, weights)
+        baseline_inference_prob = baseline.predict_proba(x_scaled[inference_indices, :])[:, 1]
+        fold_frame = pd.DataFrame({"close": closes})
+        results.append({
+            "fold": int(fold["fold"]), "train_targets": int(len(train_targets)),
+            "validation_targets": int(len(validation_targets)),
+            "train_target_end": int(train_targets.max()), "validation_start": fold_start,
+            "validation_end_exclusive": fold_end, "scaler_fit_end_exclusive": scaler_end,
+            "best_epoch": best_epoch, "best_validation_loss": best_loss,
+            "gru": {
+                "classification": classification_metrics(validation_labels, gru_prob),
+                "paper_fixed_threshold": _paper_metrics(
+                    fold_frame, inference_indices, gru_inference_prob,
+                    float(cfg["evaluation"]["probability_threshold"]), fee, slippage, horizon),
+            },
+            "logistic_baseline": {
+                "classification": classification_metrics(validation_labels, baseline_prob),
+                "paper_fixed_threshold": _paper_metrics(
+                    fold_frame, inference_indices, baseline_inference_prob,
+                    float(cfg["evaluation"]["probability_threshold"]), fee, slippage, horizon),
+            },
+        })
+    return {
+        "status": "completed" if len(results) >= 2 else "insufficient_folds",
+        "purpose": "internal_training_diagnostics_only",
+        "threshold_policy": "fixed_config_threshold_no_fold_optimization",
+        "scaler_policy": "fit_separately_on_each_fold_training_era",
+        "fold_count": len(results), "folds": results, "champion_activated": False,
     }
 
 
@@ -269,6 +370,11 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     train_targets = eligible[(eligible >= seq_len - 1) & (eligible < train_end - horizon)]
     val_targets = eligible[(eligible >= train_end) & (eligible < val_end - horizon)]
     test_targets = eligible[(eligible >= val_end) & (eligible < n - horizon)]
+    walk_forward = _run_walk_forward_research(
+        x_raw, y, closes, train_end, seq_len, horizon, cfg,
+        float(cfg["evaluation"]["fee_rate_per_side"]),
+        float(cfg["evaluation"]["slippage_rate_per_side"]),
+    )
     # Trading decisions must be simulated on every bar, not only bars whose future
     # return later produced a non-neutral training label. Keep each horizon inside
     # its chronological split so no outcome crosses a split boundary.
@@ -406,6 +512,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "news_feed_status": "provided" if news_events else "unavailable_neutral",
         "horizon_bars": horizon, "threshold": selected_threshold,
         "threshold_selection": threshold_selection,
+        "walk_forward": walk_forward,
         "candidate_gate": candidate_gate,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
         "sample_counts": {"train_labeled": len(train_targets),

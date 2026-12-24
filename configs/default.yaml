@@ -22,6 +22,8 @@ training:
   learning_rate: 0.001
   hidden_size: 64
   patience: 7
+  walk_forward_splits: 3
+  walk_forward_min_train_fraction: 0.5
   train_fraction: 0.70
   validation_fraction: 0.15
   seed: 42
