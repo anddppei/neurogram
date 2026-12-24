@@ -122,13 +122,13 @@ def build_news_features(candles: pd.DataFrame, events: Iterable[Mapping]) -> pd.
         row = {}
         for window, hours in WINDOWS.items():
             cutoff = as_of - pd.Timedelta(hours=hours)
-            mask = available & np.asarray([published > cutoff for published in event_times])
+            mask = available & np.asarray([published > cutoff for published in event_times], dtype=bool)
             selected = scores[mask]
             row[f"news_sentiment_{window}"] = float(selected.sum()) if len(selected) else 0.0
             row[f"news_count_{window}"] = int(mask.sum())
         row["news_high_impact_24h"] = int(np.sum(
             available
-            & np.asarray([published > as_of - pd.Timedelta(hours=24) for published in event_times])
+            & np.asarray([published > as_of - pd.Timedelta(hours=24) for published in event_times], dtype=bool)
             & (np.abs(scores) >= 0.5)
         ))
         rows.append(row)
