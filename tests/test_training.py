@@ -105,3 +105,21 @@ def test_independent_test_gate_requires_validation_and_minimum_trades():
     assert _evaluate_candidate_gate({"selected_threshold": None}, good_test)["status"] == "blocked_validation"
     assert _evaluate_candidate_gate({"selected_threshold": 0.63}, {**good_test, "trades": 29})["status"] == "blocked_independent_test"
     assert _evaluate_candidate_gate({"selected_threshold": 0.63}, good_test)["status"] == "eligible_for_paper_forward_review"
+
+
+def test_inference_indices_include_neutral_bars_and_keep_horizon_in_split():
+    from neurogram.training import _inference_indices
+
+    indices = _inference_indices(start=100, end=200, horizon=4, sequence_length=64)
+    assert indices[0] == 100
+    assert indices[-1] == 195
+    assert len(indices) == 96
+    assert np.array_equal(indices, np.arange(100, 196))
+
+
+def test_inference_indices_respect_sequence_warmup():
+    from neurogram.training import _inference_indices
+
+    indices = _inference_indices(start=0, end=100, horizon=4, sequence_length=64)
+    assert indices[0] == 63
+    assert indices[-1] == 95
