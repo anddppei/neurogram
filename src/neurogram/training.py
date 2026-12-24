@@ -162,8 +162,14 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     _validate_candles(frame)
 
     features = build_features(frame).replace([np.inf, -np.inf], np.nan).ffill()
-    labels = make_labels(frame, int(cfg["labels"]["horizon_bars"]),
-                         float(cfg["labels"]["neutral_band"]))
+    labels = make_labels(
+        frame,
+        int(cfg["labels"]["horizon_bars"]),
+        float(cfg["labels"]["neutral_band"]),
+        float(cfg["evaluation"]["fee_rate_per_side"]),
+        float(cfg["evaluation"]["slippage_rate_per_side"]),
+        float(cfg["labels"].get("min_net_edge", 0.0)),
+    )
     feature_valid = features.notna().all(axis=1)
     if not feature_valid.any():
         raise ValueError("No valid feature rows were produced")
