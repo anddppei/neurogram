@@ -59,6 +59,24 @@ def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.n
     }
 
 
+def _validate_candles(frame: pd.DataFrame) -> None:
+    """Reject malformed or discontinuous 15m candles before building sequences."""
+    values = frame[["open", "high", "low", "close", "volume"]].to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("Candle data contains non-finite OHLCV values")
+    if (values[:, :4] <= 0).any() or (values[:, 4] < 0).any():
+        raise ValueError("OHLC prices must be positive and volume cannot be negative")
+    open_, high, low, close, _volume = values.T
+    if ((high < np.maximum.reduce([open_, close, low])) |
+            (low > np.minimum.reduce([open_, close, high]))).any():
+        raise ValueError("Candle OHLC values are internally inconsistent")
+    times = pd.to_datetime(frame["open_time"], utc=True, errors="coerce")
+    if times.isna().any():
+        raise ValueError("Candle timestamps contain invalid values")
+    if len(times) > 1 and not (times.diff().dropna() == pd.Timedelta(minutes=15)).all():
+        raise ValueError("Candle history must be continuous at the 15m interval")
+
+
 def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                      config_path: str = "configs/default.yaml",
                      output_dir: str = "artifacts/current") -> dict:
@@ -79,8 +97,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     frame = frame.drop_duplicates("open_time").sort_values("open_time").reset_index(drop=True)
     if len(frame) < 1000:
         raise ValueError("At least 1,000 candles are required before training")
-    if not np.isfinite(frame[["open", "high", "low", "close", "volume"]].to_numpy()).all():
-        raise ValueError("Candle data contains non-finite OHLCV values")
+    _validate_candles(frame)
 
     features = build_features(frame).replace([np.inf, -np.inf], np.nan).ffill()
     labels = make_labels(frame, int(cfg["labels"]["horizon_bars"]),

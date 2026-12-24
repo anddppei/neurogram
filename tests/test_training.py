@@ -26,3 +26,27 @@ def test_paper_metrics_does_not_overlap_positions():
     result = _paper_metrics(frame, np.array([0, 1, 2]), np.array([0.9, 0.9, 0.9]),
                             0.6, 0.0, 0.0, 2)
     assert result["trades"] == 2
+
+
+def test_candle_validation_rejects_gaps():
+    import pytest
+    from neurogram.training import _validate_candles
+    frame = pd.DataFrame({
+        "open_time": pd.to_datetime(["2026-01-01T00:00:00Z", "2026-01-01T00:30:00Z"]),
+        "open": [1.0, 1.0], "high": [1.1, 1.1], "low": [0.9, 0.9],
+        "close": [1.0, 1.0], "volume": [10.0, 10.0],
+    })
+    with pytest.raises(ValueError, match="continuous"):
+        _validate_candles(frame)
+
+
+def test_candle_validation_rejects_invalid_ohlc():
+    import pytest
+    from neurogram.training import _validate_candles
+    frame = pd.DataFrame({
+        "open_time": pd.to_datetime(["2026-01-01T00:00:00Z"]),
+        "open": [1.2], "high": [1.1], "low": [0.9],
+        "close": [1.0], "volume": [10.0],
+    })
+    with pytest.raises(ValueError, match="inconsistent"):
+        _validate_candles(frame)
