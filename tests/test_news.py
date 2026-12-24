@@ -59,7 +59,7 @@ def test_news_rejects_unsupported_categories():
 
 def test_event_study_uses_only_forward_returns():
     candles = pd.DataFrame({
-        "open_time": pd.date_range("2026-01-01", periods=100, freq="15min", tz="UTC"),
+        "open_time": pd.date_range("2026-01-01", periods=90, freq="15min", tz="UTC"),
         "close": [100.0 + i for i in range(100)],
     })
     result = event_study(candles, [_event()])[0]
