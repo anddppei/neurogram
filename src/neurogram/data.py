@@ -38,5 +38,5 @@ def download_klines(days: int = 180, interval: str = "15m") -> pd.DataFrame:
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     frame = frame[pd.to_numeric(frame["close_time"], errors="coerce") < now_ms].copy()
     frame["open_time"] = pd.to_datetime(frame["open_time"], unit="ms", utc=True)
-    frame = frame.drop_duplicates("open_time").sort_values("open_time").reset_index(drop=True)
+    frame = frame.sort_values("open_time").reset_index(drop=True)
     return frame[["open_time", "open", "high", "low", "close", "volume", "quote_volume"]]
