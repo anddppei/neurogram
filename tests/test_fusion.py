@@ -25,7 +25,7 @@ def _candles(periods=140):
 def test_mathematical_features_are_finite_after_warmup():
     result = build_mathematical_features(_candles())
     assert result.iloc[30:].notna().all().all()
-    assert result["math_efficiency_ratio_16"].between(0, 1).all()
+    assert result["math_efficiency_ratio_16"].dropna().between(0, 1).all()
 
 
 def test_fusion_without_news_does_not_invent_news_signal():
