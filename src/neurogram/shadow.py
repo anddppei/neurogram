@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from math import isclose
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -76,6 +77,32 @@ def create_forecast(
     }
 
 
+
+def _validate_forecast_identity(forecast: dict[str, Any]) -> dict[str, Any]:
+    """Rebuild immutable forecast identity and reject tampered records."""
+    try:
+        expected = create_forecast(
+            model_version=forecast["model_version"],
+            entry_time=forecast["entry_time"],
+            entry_close=forecast["entry_close"],
+            probability_up=forecast["probability_up"],
+            threshold=forecast["threshold"],
+            horizon_bars=forecast["horizon_bars"],
+            fee_rate_per_side=forecast["fee_rate_per_side"],
+            slippage_rate_per_side=forecast["slippage_rate_per_side"],
+        )
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Forecast identity is missing or invalid") from exc
+    for key in (
+        "forecast_id", "symbol", "interval", "model_version", "entry_time",
+        "entry_close", "probability_up", "threshold", "horizon_bars",
+        "target_time", "direction", "fee_rate_per_side", "slippage_rate_per_side",
+    ):
+        if forecast.get(key) != expected[key]:
+            raise ValueError(f"Forecast identity mismatch: {key}")
+    return expected
+
+
 def settle_forecast(
     forecast: dict[str, Any],
     *,
@@ -83,8 +110,7 @@ def settle_forecast(
     settled_at: str | datetime,
 ) -> dict[str, Any]:
     """Return a new settled record; the input record is never mutated."""
-    if forecast.get("symbol") != SYMBOL or forecast.get("interval") != "15m":
-        raise ValueError("Shadow evaluation is locked to GRAMUSDT 15m")
+    _validate_forecast_identity(forecast)
     if forecast.get("status") != "pending":
         raise ValueError("Only pending forecasts can be settled")
     if not math.isfinite(float(future_close)) or future_close <= 0:
@@ -129,17 +155,41 @@ def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
         if not forecast_id or forecast_id in seen:
             raise ValueError("Forecast IDs must be present and unique")
         seen.add(forecast_id)
-        if forecast.get("symbol") != SYMBOL or forecast.get("interval") != "15m":
-            raise ValueError("Shadow evaluation is locked to GRAMUSDT 15m")
+        _validate_forecast_identity(forecast)
         if forecast.get("status") != "settled":
             raise ValueError("Only settled forecasts can be summarized")
-        net_return = float(forecast["net_return"])
-        if not math.isfinite(net_return) or net_return <= -1.0:
-            raise ValueError("net_return must be finite and greater than -1")
-        if int(forecast["direction"]) not in (-1, 0, 1):
+        try:
+            settled_at = _utc(forecast["settled_at"])
+            target_time = _utc(forecast["target_time"])
+            future_close = float(forecast["future_close"])
+            gross_return = float(forecast["gross_return"])
+            net_return = float(forecast["net_return"])
+            direction = forecast["direction"]
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Settled forecast outcome is missing or invalid") from exc
+        if settled_at < target_time:
+            raise ValueError("Forecast cannot settle before its target time")
+        if not math.isfinite(future_close) or future_close <= 0:
+            raise ValueError("future_close must be finite and positive")
+        expected_gross = future_close / float(forecast["entry_close"]) - 1.0
+        if not isclose(gross_return, expected_gross, rel_tol=1e-12, abs_tol=1e-12):
+            raise ValueError("gross_return does not match settled prices")
+        if direction not in (-1, 0, 1) or isinstance(direction, bool):
             raise ValueError("direction must be -1, 0, or 1")
-        if not isinstance(forecast["directional_hit"], bool):
-            raise ValueError("directional_hit must be boolean")
+        expected_net = (
+            net_round_trip_return(
+                direction, expected_gross,
+                float(forecast["fee_rate_per_side"]),
+                float(forecast["slippage_rate_per_side"]),
+            ) if direction else 0.0
+        )
+        if not math.isfinite(net_return) or net_return <= -1.0 or not isclose(
+            net_return, expected_net, rel_tol=1e-12, abs_tol=1e-12
+        ):
+            raise ValueError("net_return does not match prices and costs")
+        expected_hit = bool(direction and direction * expected_gross > 0)
+        if forecast.get("directional_hit") is not expected_hit:
+            raise ValueError("directional_hit does not match settled prices")
         settled.append(forecast)
 
     settled.sort(key=lambda item: (_utc(item["entry_time"]), item["forecast_id"]))
