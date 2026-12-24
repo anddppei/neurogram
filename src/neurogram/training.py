@@ -34,6 +34,28 @@ def _inference_indices(start: int, end: int, horizon: int, sequence_length: int)
     return np.arange(first, stop, dtype=int)
 
 
+def _correct_class_weighted_probabilities(probabilities: np.ndarray,
+                                           class_weights: np.ndarray) -> np.ndarray:
+    """Undo the posterior distortion introduced by weighted cross-entropy.
+
+    With class-weighted cross-entropy, the model estimates a reweighted posterior
+    q(y=1|x). Dividing each class posterior by its training loss weight recovers
+    the corresponding unweighted posterior estimate before threshold selection.
+    This is a deterministic prior correction, not a fit on validation or test data.
+    """
+    probabilities = np.asarray(probabilities, dtype=float)
+    class_weights = np.asarray(class_weights, dtype=float)
+    if class_weights.shape != (2,) or not np.isfinite(class_weights).all() or (class_weights <= 0).any():
+        raise ValueError("class_weights must contain two finite positive values")
+    if not np.isfinite(probabilities).all() or ((probabilities < 0) | (probabilities > 1)).any():
+        raise ValueError("probabilities must be finite values between 0 and 1")
+    weighted_down = (1.0 - probabilities) / class_weights[0]
+    weighted_up = probabilities / class_weights[1]
+    denominator = weighted_down + weighted_up
+    return np.divide(weighted_up, denominator, out=np.full_like(weighted_up, 0.5),
+                     where=denominator > 0)
+
+
 def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.ndarray,
                    threshold: float, fee: float, slippage: float, horizon: int) -> dict:
     close = frame["close"].to_numpy(dtype=float)
@@ -275,6 +297,10 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     with torch.no_grad():
         val_prob = torch.softmax(model(val_inference_x), dim=1)[:, 1].numpy()
         test_prob = torch.softmax(model(test_inference_x), dim=1)[:, 1].numpy()
+    # The loss uses inverse-frequency class weights. Correct their induced prior
+    # shift before interpreting probabilities or selecting a validation threshold.
+    val_prob = _correct_class_weighted_probabilities(val_prob, weights)
+    test_prob = _correct_class_weighted_probabilities(test_prob, weights)
 
     # Classification scores remain defined only where a non-neutral label exists;
     # strategy metrics below use all decision bars, including neutral outcomes.
@@ -330,6 +356,8 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                           "validation_inference_bars": len(val_inference_indices),
                           "test_inference_bars": len(test_inference_indices)},
         "scaler": {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()},
+        "class_weights": weights.tolist(),
+        "probability_correction": "inverse_class_weight_prior_correction",
         "validation": validation, "test": test, "history": history,
         "test_time_start": str(times[test_inference_indices[0]]),
         "test_time_end": str(times[test_inference_indices[-1]]),

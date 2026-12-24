@@ -123,3 +123,32 @@ def test_inference_indices_respect_sequence_warmup():
     indices = _inference_indices(start=0, end=100, horizon=4, sequence_length=64)
     assert indices[0] == 63
     assert indices[-1] == 95
+
+
+def test_class_weight_correction_recovers_unweighted_posterior():
+    from neurogram.training import _correct_class_weighted_probabilities
+
+    # q = w1*p / (w1*p + w0*(1-p)); inverse weighting recovers p.
+    corrected = _correct_class_weighted_probabilities(
+        np.array([0.8, 0.2]), np.array([2.0, 1.0])
+    )
+    assert np.allclose(corrected, [8 / 9, 1 / 3])
+
+
+def test_class_weight_correction_handles_probability_boundaries():
+    from neurogram.training import _correct_class_weighted_probabilities
+
+    corrected = _correct_class_weighted_probabilities(
+        np.array([0.0, 1.0]), np.array([1.5, 0.75])
+    )
+    assert np.array_equal(corrected, [0.0, 1.0])
+
+
+def test_class_weight_correction_rejects_invalid_weights_and_probabilities():
+    import pytest
+    from neurogram.training import _correct_class_weighted_probabilities
+
+    with pytest.raises(ValueError, match="class_weights"):
+        _correct_class_weighted_probabilities(np.array([0.5]), np.array([1.0]))
+    with pytest.raises(ValueError, match="probabilities"):
+        _correct_class_weighted_probabilities(np.array([1.2]), np.array([1.0, 1.0]))
