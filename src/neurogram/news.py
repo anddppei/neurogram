@@ -149,15 +149,17 @@ def event_study(candles: pd.DataFrame, events: Iterable[Mapping]) -> list[dict]:
     if frame["open_time"].isna().any():
         raise ValueError("invalid candle timestamps")
     frame = frame.sort_values("open_time").reset_index(drop=True)
-    close_times = (frame["open_time"] + pd.Timedelta(minutes=15)).astype("int64").to_numpy()
+    close_at = frame["open_time"] + pd.Timedelta(minutes=15)
+    # Pin both sides to ns: pandas may otherwise retain us resolution.
+    close_times_ns = close_at.dt.as_unit("ns").astype("int64").to_numpy()
     closes = pd.to_numeric(frame["close"], errors="coerce").to_numpy(dtype=float)
     if not np.isfinite(closes).all() or (closes <= 0).any():
         raise ValueError("close prices must be finite and positive")
     horizons = {"1h": 4, "4h": 16, "24h": 96}
     results = []
     for event in deduplicate_news(events):
-        published_ns = event["published_at"].value
-        start = int(np.searchsorted(close_times, published_ns, side="left"))
+        published_ns = event["published_at"].as_unit("ns").value
+        start = int(np.searchsorted(close_times_ns, published_ns, side="left"))
         record = {**event, "available_candle_index": start if start < len(frame) else None}
         for label, bars in horizons.items():
             end = start + bars
