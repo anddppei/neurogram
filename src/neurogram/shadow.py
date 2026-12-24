@@ -19,10 +19,23 @@ INTERVAL_MINUTES = 15
 
 
 def _utc(value: str | datetime) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
-    if parsed.tzinfo is None:
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Timestamp must be a valid ISO-8601 value") from exc
+    elif isinstance(value, datetime):
+        parsed = value
+    else:
+        raise ValueError("Timestamp must be a string or datetime")
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("Timestamps must include a timezone")
     return parsed.astimezone(timezone.utc)
+
+
+def _real_number(value: Any) -> bool:
+    """Reject booleans and numeric strings at the data-integrity boundary."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def create_forecast(
@@ -39,15 +52,17 @@ def create_forecast(
     """Create a deterministic pending forecast at a closed-candle boundary."""
     when = _utc(entry_time)
     values = (entry_close, probability_up, threshold, fee_rate_per_side, slippage_rate_per_side)
-    if not all(math.isfinite(float(value)) for value in values):
-        raise ValueError("Forecast inputs must be finite numbers")
+    if not all(_real_number(value) for value in values):
+        raise ValueError("Forecast inputs must be finite numeric values")
+    if not isinstance(model_version, str) or not model_version.strip():
+        raise ValueError("model_version must be a non-empty string")
     if entry_close <= 0:
         raise ValueError("entry_close must be positive")
     if not 0.0 <= probability_up <= 1.0:
         raise ValueError("probability_up must be between 0 and 1")
     if not 0.5 < threshold <= 1.0:
         raise ValueError("threshold must be in (0.5, 1]")
-    if not isinstance(horizon_bars, int) or horizon_bars < 1:
+    if not isinstance(horizon_bars, int) or isinstance(horizon_bars, bool) or horizon_bars < 1:
         raise ValueError("horizon_bars must be a positive integer")
     if fee_rate_per_side < 0 or slippage_rate_per_side < 0:
         raise ValueError("Fees and slippage cannot be negative")
@@ -80,6 +95,15 @@ def create_forecast(
 
 def _validate_forecast_identity(forecast: dict[str, Any]) -> dict[str, Any]:
     """Rebuild immutable forecast identity and reject tampered records."""
+    if not isinstance(forecast, dict):
+        raise ValueError("Forecast record must be a dictionary")
+    if not isinstance(forecast.get("horizon_bars"), int) or isinstance(forecast.get("horizon_bars"), bool):
+        raise ValueError("Forecast horizon must be an integer")
+    if not isinstance(forecast.get("direction"), int) or isinstance(forecast.get("direction"), bool):
+        raise ValueError("Forecast direction must be an integer")
+    for key in ("entry_close", "probability_up", "threshold", "fee_rate_per_side", "slippage_rate_per_side"):
+        if not _real_number(forecast.get(key)):
+            raise ValueError(f"Forecast {key} must be a finite numeric value")
     try:
         expected = create_forecast(
             model_version=forecast["model_version"],
@@ -113,7 +137,7 @@ def settle_forecast(
     _validate_forecast_identity(forecast)
     if forecast.get("status") != "pending":
         raise ValueError("Only pending forecasts can be settled")
-    if not math.isfinite(float(future_close)) or future_close <= 0:
+    if not _real_number(future_close) or future_close <= 0:
         raise ValueError("future_close must be a finite positive number")
     target_time = _utc(forecast["target_time"])
     settled_time = _utc(settled_at)
@@ -161,10 +185,15 @@ def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
         try:
             settled_at = _utc(forecast["settled_at"])
             target_time = _utc(forecast["target_time"])
-            future_close = float(forecast["future_close"])
-            gross_return = float(forecast["gross_return"])
-            net_return = float(forecast["net_return"])
+            raw_future_close = forecast["future_close"]
+            raw_gross_return = forecast["gross_return"]
+            raw_net_return = forecast["net_return"]
             direction = forecast["direction"]
+            if not all(_real_number(value) for value in (raw_future_close, raw_gross_return, raw_net_return)):
+                raise ValueError("Settlement metrics must be finite numeric values")
+            future_close = float(raw_future_close)
+            gross_return = float(raw_gross_return)
+            net_return = float(raw_net_return)
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise ValueError("Settled forecast outcome is missing or invalid") from exc
         if settled_at < target_time:
