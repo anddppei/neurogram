@@ -67,4 +67,3 @@ def test_event_study_uses_only_forward_returns():
     assert result["return_1h"] == pytest.approx(104 / 100 - 1)
     assert result["return_4h"] == pytest.approx(116 / 100 - 1)
     assert result["return_24h"] is None
-}
