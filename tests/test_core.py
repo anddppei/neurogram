@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 from neurogram.config import load_config
 from neurogram.features import build_features
-from neurogram.dataset import chronological_splits, make_labels
+from neurogram.dataset import chronological_splits
 from neurogram.evaluation import net_round_trip_return
 
 def test_config_is_gram_only():
