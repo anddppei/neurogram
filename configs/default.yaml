@@ -1,0 +1,32 @@
+market:
+  symbol: GRAMUSDT
+  interval: 15m
+  history_days: 180
+  limit_per_request: 1000
+
+features:
+  ema_periods: [9, 21, 50]
+  rsi_period: 14
+  atr_period: 14
+  volatility_period: 20
+
+labels:
+  horizon_bars: 4
+  neutral_band: 0.001
+
+training:
+  sequence_length: 64
+  batch_size: 64
+  epochs: 40
+  learning_rate: 0.001
+  hidden_size: 64
+  patience: 7
+  train_fraction: 0.70
+  validation_fraction: 0.15
+  seed: 42
+
+evaluation:
+  fee_rate_per_side: 0.0005
+  slippage_rate_per_side: 0.0002
+  probability_threshold: 0.60
+  paper_only: true
