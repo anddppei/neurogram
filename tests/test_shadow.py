@@ -210,3 +210,70 @@ def test_summary_rejects_forged_directional_hit():
     settled["directional_hit"] = False
     with pytest.raises(ValueError, match="directional_hit does not match"):
         summarize_forecasts([settled])
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("entry_close", True),
+        ("probability_up", False),
+        ("threshold", True),
+        ("fee_rate_per_side", False),
+        ("slippage_rate_per_side", True),
+        ("horizon_bars", True),
+    ],
+)
+def test_forecast_rejects_boolean_numeric_inputs(field, value):
+    kwargs = {
+        "model_version": "candidate-001",
+        "entry_time": "2026-12-24T12:00:00Z",
+        "entry_close": 10.0,
+        "probability_up": 0.9,
+        "threshold": 0.63,
+    }
+    kwargs[field] = value
+    with pytest.raises(ValueError):
+        create_forecast(**kwargs)
+
+
+def test_forecast_rejects_empty_model_version_and_invalid_timestamp_type():
+    with pytest.raises(ValueError, match="model_version"):
+        create_forecast(
+            model_version=" ",
+            entry_time="2026-12-24T12:00:00Z",
+            entry_close=10.0,
+            probability_up=0.9,
+            threshold=0.63,
+        )
+    with pytest.raises(ValueError, match="Timestamp"):
+        create_forecast(
+            model_version="candidate-001",
+            entry_time=123,
+            entry_close=10.0,
+            probability_up=0.9,
+            threshold=0.63,
+        )
+
+
+def test_summary_rejects_boolean_direction_and_numeric_string_metrics():
+    from neurogram.shadow import summarize_forecasts
+
+    forecast = create_forecast(
+        model_version="candidate-001",
+        entry_time="2026-12-24T12:00:00Z",
+        entry_close=10.0,
+        probability_up=0.9,
+        threshold=0.63,
+    )
+    settled = settle_forecast(
+        forecast, future_close=10.2, settled_at="2026-12-24T13:00:00Z"
+    )
+    settled["direction"] = True
+    with pytest.raises(ValueError, match="direction"):
+        summarize_forecasts([settled])
+
+    settled = settle_forecast(
+        forecast, future_close=10.2, settled_at="2026-12-24T13:00:00Z"
+    )
+    settled["net_return"] = str(settled["net_return"])
+    with pytest.raises(ValueError, match="finite numeric"):
+        summarize_forecasts([settled])
