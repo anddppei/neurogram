@@ -94,6 +94,50 @@ def _correct_class_weighted_probabilities(probabilities: np.ndarray,
                      where=denominator > 0)
 
 
+def _feature_ablation_diagnostics(model, validation_x: torch.Tensor,
+                                     validation_y: torch.Tensor,
+                                     feature_names: list[str], criterion) -> dict:
+    """Measure fold-local validation sensitivity by neutralizing one feature group.
+
+    Standardized zero is the fold-training mean. This is an inference-only
+    diagnostic: it does not retrain, select thresholds, or authorize a candidate.
+    """
+    model.eval()
+    with torch.no_grad():
+        baseline_logits = model(validation_x)
+        baseline_loss = float(criterion(baseline_logits, validation_y))
+        baseline_accuracy = float(
+            (baseline_logits.argmax(dim=1) == validation_y).float().mean()
+        )
+        groups = {}
+        for interval in ("1m", "5m", "1H", "4H", "1D", "1W"):
+            columns = [i for i, name in enumerate(feature_names)
+                       if name.startswith(f"mtf_{interval}_")]
+            if columns:
+                groups[interval] = columns
+        results = {}
+        for interval, columns in groups.items():
+            ablated = validation_x.clone()
+            ablated[:, :, columns] = 0.0
+            logits = model(ablated)
+            loss = float(criterion(logits, validation_y))
+            accuracy = float((logits.argmax(dim=1) == validation_y).float().mean())
+            results[interval] = {
+                "feature_count": len(columns),
+                "validation_loss": loss,
+                "loss_delta_vs_full": loss - baseline_loss,
+                "accuracy": accuracy,
+                "accuracy_delta_vs_full": accuracy - baseline_accuracy,
+            }
+    return {
+        "method": "fold_local_zero_at_training_mean_inference_ablation",
+        "baseline_validation_loss": baseline_loss,
+        "baseline_accuracy": baseline_accuracy,
+        "groups": results,
+        "interpretation": "Exploratory sensitivity only; correlated features and no-retraining effects limit causal interpretation.",
+    }
+
+
 def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.ndarray,
                    threshold: float, fee: float, slippage: float, horizon: int) -> dict:
     close = frame["close"].to_numpy(dtype=float)
@@ -128,7 +172,8 @@ def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.n
 
 def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndarray,
                                train_end: int, seq_len: int, horizon: int,
-                               cfg: dict, fee: float, slippage: float) -> dict:
+                               cfg: dict, fee: float, slippage: float,
+                               feature_names: list[str]) -> dict:
     """Compare fold-local GRU and logistic baseline on expanding train-only folds."""
     eligible = np.flatnonzero(np.isfinite(y))
     folds = _build_walk_forward_folds(
@@ -191,7 +236,12 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         model.load_state_dict(best_state)
         model.eval()
         with torch.no_grad():
+            train_loss_at_best = float(criterion(model(train_x), train_y))
+            validation_loss_at_best = float(criterion(model(validation_x), validation_y))
             gru_prob = torch.softmax(model(validation_x), dim=1)[:, 1].numpy()
+        ablation = _feature_ablation_diagnostics(
+            model, validation_x, validation_y, list(feature_names), criterion
+        )
         gru_prob = _correct_class_weighted_probabilities(gru_prob, weights)
 
         fold_start, fold_end = int(fold["validation_start"]), int(fold["validation_end"])
@@ -210,6 +260,10 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
             "train_target_end": int(train_targets.max()), "validation_start": fold_start,
             "validation_end_exclusive": fold_end, "scaler_fit_end_exclusive": scaler_end,
             "best_epoch": best_epoch, "best_validation_loss": best_loss,
+            "train_loss_at_best_epoch": train_loss_at_best,
+            "validation_loss_at_best_epoch": validation_loss_at_best,
+            "generalization_gap_at_best_epoch": validation_loss_at_best - train_loss_at_best,
+            "multi_timeframe_ablation": ablation,
             "gru": {
                 "classification": classification_metrics(validation_labels, gru_prob),
                 "paper_fixed_threshold": _paper_metrics(
@@ -381,7 +435,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     walk_forward = _run_walk_forward_research(
         x_raw, y, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
-        float(cfg["evaluation"]["slippage_rate_per_side"]),
+        float(cfg["evaluation"]["slippage_rate_per_side"]), list(features.columns),
     )
     # Trading decisions must be simulated on every bar, not only bars whose future
     # return later produced a non-neutral training label. Keep each horizon inside
