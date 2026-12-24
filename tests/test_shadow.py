@@ -158,3 +158,55 @@ def test_summary_separates_directional_hits_from_net_wins():
     assert summary["wins"] == 0
     assert summary["net_win_rate"] == 0.0
     assert summary["net_profit_factor"] == 0.0
+
+
+
+def test_settlement_rejects_tampered_forecast_identity():
+    forecast = create_forecast(
+        model_version="candidate-001",
+        entry_time="2026-12-24T12:00:00Z",
+        entry_close=10.0,
+        probability_up=0.9,
+        threshold=0.63,
+    )
+    forecast["entry_close"] = 9.0
+    with pytest.raises(ValueError, match="identity mismatch"):
+        settle_forecast(
+            forecast, future_close=10.2, settled_at="2026-12-24T13:00:00Z"
+        )
+
+
+def test_summary_rejects_forged_settlement_metrics():
+    from neurogram.shadow import summarize_forecasts
+
+    forecast = create_forecast(
+        model_version="candidate-001",
+        entry_time="2026-12-24T12:00:00Z",
+        entry_close=10.0,
+        probability_up=0.9,
+        threshold=0.63,
+    )
+    settled = settle_forecast(
+        forecast, future_close=10.2, settled_at="2026-12-24T13:00:00Z"
+    )
+    settled["net_return"] = 0.99
+    with pytest.raises(ValueError, match="net_return does not match"):
+        summarize_forecasts([settled])
+
+
+def test_summary_rejects_forged_directional_hit():
+    from neurogram.shadow import summarize_forecasts
+
+    forecast = create_forecast(
+        model_version="candidate-001",
+        entry_time="2026-12-24T12:00:00Z",
+        entry_close=10.0,
+        probability_up=0.9,
+        threshold=0.63,
+    )
+    settled = settle_forecast(
+        forecast, future_close=10.2, settled_at="2026-12-24T13:00:00Z"
+    )
+    settled["directional_hit"] = False
+    with pytest.raises(ValueError, match="directional_hit does not match"):
+        summarize_forecasts([settled])
