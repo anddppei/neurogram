@@ -162,12 +162,12 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
     validation = {
         "classification": classification_metrics(y[val_targets], val_prob),
-        "paper": _paper_metrics(frame.assign(close=closes), val_targets, val_prob,
+        "paper": _paper_metrics(pd.DataFrame({"close": closes}), val_targets, val_prob,
                                 threshold, fee, slippage, horizon),
     }
     test = {
         "classification": classification_metrics(y[test_targets], test_prob),
-        "paper": _paper_metrics(frame.assign(close=closes), test_targets, test_prob,
+        "paper": _paper_metrics(pd.DataFrame({"close": closes}), test_targets, test_prob,
                                 threshold, fee, slippage, horizon),
     }
     out = Path(output_dir)
