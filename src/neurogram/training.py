@@ -31,13 +31,17 @@ def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.n
                    threshold: float, fee: float, slippage: float, horizon: int) -> dict:
     close = frame["close"].to_numpy(dtype=float)
     trades = []
+    next_entry_index = 0
     for idx, probability in zip(indices, probabilities):
+        if idx < next_entry_index:
+            continue
         direction = 1 if probability >= threshold else (-1 if probability <= 1 - threshold else 0)
         if direction == 0 or idx + horizon >= len(close):
             continue
         gross = close[idx + horizon] / close[idx] - 1
         net = net_round_trip_return(direction, gross, fee, slippage)
         trades.append({"index": int(idx), "direction": direction, "net_return": float(net)})
+        next_entry_index = idx + horizon
     if not trades:
         return {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
                 "profit_factor": 0.0, "max_drawdown": 0.0}
