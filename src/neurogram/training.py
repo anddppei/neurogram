@@ -15,7 +15,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from .dataset import make_labels
 from .evaluation import classification_metrics, net_round_trip_return
-from .features import build_features
+from .fusion import build_fusion_features
 from .model import GRAMGRU
 
 
@@ -141,7 +141,8 @@ def _validate_candles(frame: pd.DataFrame) -> None:
 
 def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                      config_path: str = "configs/default.yaml",
-                     output_dir: str = "artifacts/current") -> dict:
+                     output_dir: str = "artifacts/current",
+                     news_events=None) -> dict:
     """Train with chronological, purged splits; holdout is evaluated exactly once."""
     import yaml
 
@@ -161,7 +162,10 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         raise ValueError("At least 1,000 candles are required before training")
     _validate_candles(frame)
 
-    features = build_features(frame).replace([np.inf, -np.inf], np.nan).ffill()
+    # A caller may provide point-in-time news records; an absent feed remains neutral.
+    features = build_fusion_features(frame, news_events or []).replace(
+        [np.inf, -np.inf], np.nan
+    ).ffill()
     labels = make_labels(
         frame,
         int(cfg["labels"]["horizon_bars"]),
@@ -288,6 +292,9 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "symbol": "GRAMUSDT", "interval": "15m", "paper_only": True,
         "rows": int(n), "features": list(features.columns), "sequence_length": seq_len,
+        "news_event_count": len(news_events or []),
+        "fusion_sources": ["technical", "mathematical", "news"],
+        "news_feed_status": "provided" if news_events else "unavailable_neutral",
         "horizon_bars": horizon, "threshold": selected_threshold,
         "threshold_selection": threshold_selection,
         "candidate_gate": candidate_gate,
@@ -299,7 +306,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "test_time_start": str(times[test_targets[0]]),
         "test_time_end": str(times[test_targets[-1]]),
         "champion_activated": False,
-        "note": "Research candidate only. Independent test is evaluated once; failed holdouts must not be used for tuning. No live orders are possible."
+        "note": "Research candidate only. Fusion features are technical + mathematical + point-in-time news; unavailable news is neutral. Independent test is evaluated once; failed holdouts must not be used for tuning. No live orders are possible."
     }
     (out / "experiment.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return metadata
