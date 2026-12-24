@@ -1,8 +1,11 @@
 market:
   symbol: GRAMUSDT
   interval: 15m
+  context_intervals: ["1m", "5m", "15m", "1H", "4H", "1D", "1W"]
   history_days: 190
   limit_per_request: 1000
+  exchange: okx
+  multi_timeframe_alignment: closed_candle_backward_asof
 
 features:
   ema_periods: [9, 21, 50]
