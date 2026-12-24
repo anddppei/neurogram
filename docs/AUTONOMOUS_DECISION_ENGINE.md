@@ -7,6 +7,30 @@ form explicit hypotheses about the current GRAMUSDT market state, compare compet
 estimate uncertainty and costs, and choose a bounded research/paper action. “Thinking” here means
 a transparent, testable decision process—not an unsupported claim of human-like consciousness.
 
+## Rational and cold-blooded operating principles
+
+NEUROGRAM must be evidence-led, emotionally neutral in its simulated behavior, and disciplined
+under uncertainty. “Cold-blooded” means consistency and risk control—not aggression or
+indifference to losses.
+
+- **No need to trade:** no_trade is a first-class decision, never a failure or a missing output.
+- **No emotional escalation:** a loss must not trigger revenge trading, larger risk, or looser
+  entry criteria; a win must not trigger overconfidence or relaxed controls.
+- **No thesis attachment:** the engine must actively search for evidence against its preferred
+  scenario and revise or abandon it when invalidated.
+- **No forced certainty:** distinguish measured facts, model estimates, assumptions, and unknowns.
+  If data quality, calibration, or expected net edge is insufficient, abstain.
+- **Stable risk discipline:** risk limits are external to the predictive model and cannot be
+  raised by the model itself. Repeated losses or unusual market conditions may tighten controls,
+  never silently loosen them.
+- **Outcome-neutral review:** evaluate decisions by the information available at decision time
+  and the quality of the process, not by whether one individual trade happened to win.
+- **Consistency under pressure:** apply the same validation, cost, and risk standards during
+  volatility spikes, drawdowns, and winning streaks.
+
+The system should be optimized for long-run decision quality and capital preservation in paper
+evaluation, not for activity, excitement, high trade counts, or a high confidence display.
+
 ## Decision cycle
 
 On each completed 15m decision candle:
