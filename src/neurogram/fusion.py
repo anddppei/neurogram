@@ -151,3 +151,91 @@ def classify_fusion_signal(row: pd.Series, score_threshold: float = 0.25,
         "news_available_24h": bool(row.get("news_available_24h", 0)),
         "paper_only": True,
     }
+
+
+TIMEFRAME_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1H": 60,
+                     "4H": 240, "1D": 1440, "1W": 10080}
+
+
+def build_multi_timeframe_features(
+    base_candles: pd.DataFrame,
+    timeframe_candles: dict[str, pd.DataFrame],
+) -> pd.DataFrame:
+    """Align causal, closed-candle context to each 15m decision close.
+
+    Higher-timeframe values become visible only at their candle close. A backward
+    as-of join prevents future candles from entering an earlier 15m decision.
+    """
+    if "open_time" not in base_candles:
+        raise ValueError("base_candles must contain open_time")
+    base_open = pd.to_datetime(base_candles["open_time"], utc=True)
+    decision_times = base_open + pd.Timedelta(minutes=15)
+    result = pd.DataFrame(index=base_candles.index)
+    result["decision_time"] = decision_times
+
+    for interval, candles in timeframe_candles.items():
+        if interval == "15m":
+            continue
+        if interval not in TIMEFRAME_MINUTES:
+            raise ValueError(f"Unsupported timeframe: {interval}")
+        required = {"open_time", "open", "high", "low", "close", "volume"}
+        if not required.issubset(candles.columns):
+            raise ValueError(f"{interval} candles missing required OHLCV fields")
+        frame = candles.copy()
+        frame["open_time"] = pd.to_datetime(frame["open_time"], utc=True)
+        frame = frame.sort_values("open_time").drop_duplicates("open_time")
+        close_time = frame["open_time"] + pd.to_timedelta(
+            TIMEFRAME_MINUTES[interval], unit="m"
+        )
+        close = pd.to_numeric(frame["close"], errors="coerce").astype(float)
+        high = pd.to_numeric(frame["high"], errors="coerce").astype(float)
+        low = pd.to_numeric(frame["low"], errors="coerce").astype(float)
+        open_ = pd.to_numeric(frame["open"], errors="coerce").astype(float)
+        volume = pd.to_numeric(frame["volume"], errors="coerce").astype(float)
+        feat = pd.DataFrame(index=frame.index)
+        feat[f"mtf_{interval}_return_1"] = close.pct_change()
+        feat[f"mtf_{interval}_return_3"] = close.pct_change(3)
+        feat[f"mtf_{interval}_ema_gap_3"] = close / close.ewm(
+            span=3, adjust=False, min_periods=3
+        ).mean() - 1
+        feat[f"mtf_{interval}_ema_gap_6"] = close / close.ewm(
+            span=6, adjust=False, min_periods=6
+        ).mean() - 1
+        delta = close.diff()
+        gain = delta.clip(lower=0).ewm(alpha=1/6, adjust=False, min_periods=6).mean()
+        loss = (-delta.clip(upper=0)).ewm(alpha=1/6, adjust=False, min_periods=6).mean()
+        rs = gain / loss.replace(0, np.nan)
+        rsi = 1 - 1 / (1 + rs)
+        rsi = rsi.mask((loss == 0) & (gain > 0), 1.0)
+        rsi = rsi.mask((gain == 0) & (loss > 0), 0.0)
+        rsi = rsi.mask((gain == 0) & (loss == 0), 0.5)
+        feat[f"mtf_{interval}_rsi_6"] = rsi
+        previous = close.shift(1)
+        tr = pd.concat([(high-low), (high-previous).abs(),
+                        (low-previous).abs()], axis=1).max(axis=1)
+        feat[f"mtf_{interval}_atr_pct_6"] = (
+            tr.ewm(alpha=1/6, adjust=False, min_periods=6).mean() / close
+        )
+        feat[f"mtf_{interval}_volatility_6"] = close.pct_change().rolling(
+            6, min_periods=6
+        ).std()
+        feat[f"mtf_{interval}_candle_body"] = (close - open_) / open_
+        feat[f"mtf_{interval}_range_pct"] = (high - low) / close
+        feat[f"mtf_{interval}_volume_change"] = volume.pct_change()
+        feat = feat.replace([np.inf, -np.inf], np.nan)
+        right = feat.reset_index(drop=True)
+        right["candle_close_time"] = close_time.reset_index(drop=True)
+        right = right.sort_values("candle_close_time")
+        left = pd.DataFrame({"decision_time": decision_times}).sort_values("decision_time")
+        aligned = pd.merge_asof(
+            left, right, left_on="decision_time", right_on="candle_close_time",
+            direction="backward", allow_exact_matches=True,
+        ).set_axis(left.index)
+        aligned.index = decision_times.index
+        age = (aligned["decision_time"] - aligned["candle_close_time"]).dt.total_seconds() / 60
+        result[f"mtf_{interval}_age_minutes"] = age
+        result[f"mtf_{interval}_available"] = aligned["candle_close_time"].notna().astype("int8")
+        for column in feat.columns:
+            result[column] = aligned[column].to_numpy()
+
+    return result.drop(columns=["decision_time"]).replace([np.inf, -np.inf], np.nan)
