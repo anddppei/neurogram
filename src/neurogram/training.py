@@ -146,19 +146,23 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         validation_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in validation_targets])
         train_labels, validation_labels = y[train_targets].astype(np.int64), y[validation_targets].astype(np.int64)
 
-        baseline = LogisticRegression(max_iter=500, class_weight="balanced",
-                                      random_state=int(cfg["training"]["seed"]))
+        counts = np.bincount(train_labels, minlength=2).astype(float)
+        weights = counts.sum() / np.maximum(counts, 1)
+        weights = weights / weights.mean()
+        baseline = LogisticRegression(
+            max_iter=500, class_weight={0: float(weights[0]), 1: float(weights[1])},
+            random_state=int(cfg["training"]["seed"]),
+        )
         baseline.fit(x_scaled[train_targets, :], train_labels)
-        baseline_prob = baseline.predict_proba(x_scaled[validation_targets, :])[:, 1]
+        baseline_prob = _correct_class_weighted_probabilities(
+            baseline.predict_proba(x_scaled[validation_targets, :])[:, 1], weights
+        )
 
         _seed_everything(int(cfg["training"]["seed"]) + int(fold["fold"]))
         train_x, train_y = torch.from_numpy(train_sequences), torch.from_numpy(train_labels)
         validation_x, validation_y = torch.from_numpy(validation_sequences), torch.from_numpy(validation_labels)
         loader = DataLoader(TensorDataset(train_x, train_y),
                             batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
-        counts = np.bincount(train_labels, minlength=2).astype(float)
-        weights = counts.sum() / np.maximum(counts, 1)
-        weights = weights / weights.mean()
         criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
         model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
         optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg["training"]["learning_rate"]))
@@ -196,7 +200,9 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         with torch.no_grad():
             gru_inference_prob = torch.softmax(model(torch.from_numpy(inference_sequences)), dim=1)[:, 1].numpy()
         gru_inference_prob = _correct_class_weighted_probabilities(gru_inference_prob, weights)
-        baseline_inference_prob = baseline.predict_proba(x_scaled[inference_indices, :])[:, 1]
+        baseline_inference_prob = _correct_class_weighted_probabilities(
+            baseline.predict_proba(x_scaled[inference_indices, :])[:, 1], weights
+        )
         fold_frame = pd.DataFrame({"close": closes})
         results.append({
             "fold": int(fold["fold"]), "train_targets": int(len(train_targets)),
