@@ -111,8 +111,7 @@ def run_research(days: int = 190, data_dir: str = "data",
         )
         return manifest
     except Exception:
-        (root / "FAILED").write_text("Research run failed; inspect workflow logs.
-",
+        (root / "FAILED").write_text("Research run failed; inspect workflow logs.\n",
                                     encoding="utf-8")
         raise
     finally:
