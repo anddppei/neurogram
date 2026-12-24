@@ -157,4 +157,4 @@ def test_summary_separates_directional_hits_from_net_wins():
     assert summary["directional_hit_rate"] == 1.0
     assert summary["wins"] == 0
     assert summary["net_win_rate"] == 0.0
-    assert summary["net_profit_factor"] is None
+    assert summary["net_profit_factor"] == 0.0
