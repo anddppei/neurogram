@@ -46,6 +46,15 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
     assert saved_report["history_coverage"] == result["history_coverage"]
     assert saved["history_coverage"] == result["history_coverage"]
     assert len(result["data_sha256"]) == 64
+    assert result["data_retained"] is True
+    assert set(result["data_files"]) == {"15m", "1H"}
+    for interval, item in result["data_files"].items():
+        saved_data = run_dir / item["path"]
+        assert saved_data.exists()
+        assert len(item["sha256"]) == 64
+        assert item["sha256"] == research._sha256(saved_data)
+        assert item["candle_count"] == len(candles) if interval == "15m" else item["candle_count"] == len(candles.iloc[::4])
+    assert saved["timeframes"]["15m"]["data_file"] == result["data_files"]["15m"]["path"]
     assert result["champion_activated"] is False
     assert saved["git_sha"] == os.getenv("GITHUB_SHA")
     assert (run_dir / "model.pt").exists()
