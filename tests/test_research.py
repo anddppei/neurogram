@@ -1,4 +1,5 @@
 import json
+import os
 
 import pandas as pd
 
@@ -38,6 +39,6 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
     assert result["candle_count"] == 1000
     assert len(result["data_sha256"]) == 64
     assert result["champion_activated"] is False
-    assert saved["git_sha"] is None
+    assert saved["git_sha"] == os.getenv("GITHUB_SHA")
     assert (run_dir / "model.pt").exists()
     assert not list((tmp_path / "data").glob("*.csv"))
