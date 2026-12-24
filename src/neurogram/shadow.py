@@ -199,7 +199,7 @@ def summarize_forecasts(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
             future_close = float(raw_future_close)
             gross_return = float(raw_gross_return)
             net_return = float(raw_net_return)
-        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        except (KeyError, TypeError, OverflowError) as exc:
             raise ValueError("Settled forecast outcome is missing or invalid") from exc
         if settled_at < target_time:
             raise ValueError("Forecast cannot settle before its target time")
