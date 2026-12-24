@@ -1,0 +1,42 @@
+name: GRAMUSDT Research
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Closed-candle history window in days
+        required: false
+        default: "365"
+  schedule:
+    - cron: "17 3 * * 1"
+permissions:
+  contents: read
+jobs:
+  train-paper-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Download GRAMUSDT history and train candidate
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          DAYS="${{ inputs.days || '365' }}"
+          neurogram run --days "$DAYS"
+      - name: Upload versioned research run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurogram-gramusdt-${{ github.run_id }}
+          path: |
+            artifacts/runs/
+            !artifacts/runs/**/FAILED
+          if-no-files-found: warn
+          retention-days: 30

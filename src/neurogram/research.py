@@ -1,0 +1,76 @@
+"""Versioned, paper-only research run orchestration."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .config import load_config
+from .data import download_klines
+from .training import train_experiment
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_research(days: int = 180, data_dir: str = "data",
+                 runs_dir: str = "artifacts/runs",
+                 config_path: str = "configs/default.yaml") -> dict:
+    """Download closed GRAMUSDT 15m candles and create an immutable run folder."""
+    cfg = load_config(config_path)
+    if cfg["market"]["symbol"] != "GRAMUSDT" or cfg["market"]["interval"] != "15m":
+        raise ValueError("NEUROGRAM research is locked to GRAMUSDT 15m")
+    if cfg["evaluation"]["paper_only"] is not True:
+        raise ValueError("Research automation is paper-only")
+
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_id = f"gramusdt-15m-{stamp}"
+    root = Path(runs_dir) / run_id
+    root.mkdir(parents=True, exist_ok=False)
+    data_root = Path(data_dir)
+    data_root.mkdir(parents=True, exist_ok=True)
+    candles_path = data_root / f"{run_id}.csv"
+
+    try:
+        candles = download_klines(days=days, interval="15m")
+        if len(candles) < 1000:
+            raise ValueError("Downloaded history has fewer than 1,000 closed candles")
+        candles.to_csv(candles_path, index=False)
+        result = train_experiment(str(candles_path), config_path, str(root))
+        manifest = {
+            "run_id": run_id,
+            "created_at": datetime.now(UTC).isoformat(),
+            "symbol": "GRAMUSDT",
+            "interval": "15m",
+            "history_days_requested": days,
+            "candle_count": len(candles),
+            "data_file": candles_path.name,
+            "data_sha256": _sha256(candles_path),
+            "config_sha256": _sha256(Path(config_path)),
+            "git_sha": os.getenv("GITHUB_SHA"),
+            "paper_only": True,
+            "champion_activated": False,
+            "validation": result["validation"],
+            "test": result["test"],
+            "model_file": "model.pt",
+            "report_file": "experiment.json",
+        }
+        (root / "run_manifest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+        return manifest
+    except Exception:
+        # Keep failed-run diagnostics, but never leave a partial run looking successful.
+        (root / "FAILED").write_text("Research run failed; inspect workflow logs.\n",
+                                    encoding="utf-8")
+        raise
+    finally:
+        if candles_path.exists():
+            candles_path.unlink()

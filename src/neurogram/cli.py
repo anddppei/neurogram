@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .config import load_config
 from .data import download_klines
+from .research import run_research
 from .training import train_experiment
 
 
@@ -17,6 +18,9 @@ def main():
     train = sub.add_parser("train")
     train.add_argument("--data", default="data/gramusdt_15m.csv")
     train.add_argument("--output", default="artifacts/current")
+    run = sub.add_parser("run", help="download history and create a versioned paper run")
+    run.add_argument("--days", type=int, default=180)
+    run.add_argument("--runs-dir", default="artifacts/runs")
     report = sub.add_parser("report")
     report.add_argument("--input", default="artifacts/current/experiment.json")
     args = parser.parse_args()
@@ -28,6 +32,9 @@ def main():
         print(f"Saved {len(frame)} GRAMUSDT candles")
     elif args.command == "train":
         result = train_experiment(args.data, output_dir=args.output)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "run":
+        result = run_research(days=args.days, runs_dir=args.runs_dir)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         path = Path(args.input)
