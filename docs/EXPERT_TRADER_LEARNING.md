@@ -44,6 +44,61 @@ can test a method, but cannot prove that a named trader used it.
    parameter stability, trade count, drawdown, and failure cases.
 7. **Paper-forward** — run accepted research candidates in shadow/paper mode before any promotion.
 
+## Courses and educational articles
+
+Structured courses, lessons, books, webinars, and educational articles may be used as
+learning material alongside expert-trader playbooks. Their role is to teach concepts and
+generate testable hypotheses—not to install trading rules as unquestioned truth.
+
+### Supported material types
+
+- Exchange and market-structure education: order types, liquidity, spreads, funding, and
+  derivatives mechanics.
+- Technical analysis: trend, support/resistance, momentum, volatility, chart patterns, and
+  multi-timeframe analysis.
+- Quantitative methods: probability, statistics, time-series validation, risk/reward, and
+  backtesting methodology.
+- Risk and portfolio discipline: position sizing, drawdown control, expectancy, and
+  trade/no-trade selection.
+- Behavioral discipline: cognitive biases, overconfidence, loss-chasing, and decision journals.
+
+### Course-to-knowledge pipeline
+
+1. Register each course/article/lesson with title, author or institution, canonical URL or
+   user-provided file reference, publication/update date, material type, language, and
+   rights/usage status.
+2. Break courses into lessons and learning objectives; retain lesson order and prerequisite
+   relationships where available.
+3. Extract concepts, definitions, assumptions, examples, decision rules, risk caveats, and
+   source references into structured knowledge records.
+4. Label each record as fact/definition, educational claim, heuristic, empirical claim, or
+   testable trading hypothesis. Preserve uncertainty and conflicting views.
+5. Check extracted claims against independent references where appropriate; do not treat
+   popularity, course price, or author reputation as evidence of profitability.
+6. Translate only falsifiable hypotheses into GRAMUSDT-specific research tests. General
+   knowledge can improve interpretation without becoming a trading signal.
+7. Record what was learned, its source, extraction version, evaluation result, and whether it
+   was accepted, rejected, or remains untested.
+
+### Content rights and source integrity
+
+Use user-provided material, public material, and material whose license or terms permit the
+intended processing. Store metadata, short notes, derived concepts, and permitted excerpts;
+do not reproduce or redistribute copyrighted courses/articles or bypass paywalls, access
+controls, or private communities. A URL alone is not proof that the content was accessed or
+studied. If only metadata is available, mark the source as registered but not ingested.
+
+### Learning quality controls
+
+- Separate educational correctness from trading usefulness: a valid concept may have no
+  exploitable edge on GRAMUSDT.
+- Preserve disagreements between sources rather than forcing a false consensus.
+- Detect duplicate or near-duplicate lessons so repetition does not inflate confidence.
+- Track source age and market applicability; exchange mechanics and regulations may change.
+- Never let extracted advice override the risk governor, no-trade logic, or validation gates.
+- Do not claim a course was completed or a concept learned until its content was actually
+  ingested, processed, and recorded.
+
 ## Leakage and evaluation rules
 
 - Never use future candles, future labels, or unfinished higher-timeframe candles.
