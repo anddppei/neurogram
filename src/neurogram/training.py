@@ -27,6 +27,13 @@ def _seed_everything(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
+def _inference_indices(start: int, end: int, horizon: int, sequence_length: int) -> np.ndarray:
+    """Return every feature-ready decision bar whose full forward horizon is in-split."""
+    first = max(int(start), int(sequence_length) - 1)
+    stop = max(first, int(end) - int(horizon))
+    return np.arange(first, stop, dtype=int)
+
+
 def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.ndarray,
                    threshold: float, fee: float, slippage: float, horizon: int) -> dict:
     close = frame["close"].to_numpy(dtype=float)
@@ -199,7 +206,13 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     train_targets = eligible[(eligible >= seq_len - 1) & (eligible < train_end - horizon)]
     val_targets = eligible[(eligible >= train_end) & (eligible < val_end - horizon)]
     test_targets = eligible[(eligible >= val_end) & (eligible < n - horizon)]
-    if min(len(train_targets), len(val_targets), len(test_targets)) == 0:
+    # Trading decisions must be simulated on every bar, not only bars whose future
+    # return later produced a non-neutral training label. Keep each horizon inside
+    # its chronological split so no outcome crosses a split boundary.
+    val_inference_indices = _inference_indices(train_end, val_end, horizon, seq_len)
+    test_inference_indices = _inference_indices(val_end, n, horizon, seq_len)
+    if min(len(train_targets), len(val_targets), len(test_targets),
+           len(val_inference_indices), len(test_inference_indices)) == 0:
         raise ValueError("Not enough labeled data for purged train/validation/test splits")
 
     scaler = StandardScaler()
@@ -211,11 +224,16 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         return (torch.from_numpy(sequences),
                 torch.from_numpy(y[targets].astype(np.int64)))
 
+    def make_prediction_sequences(indices: np.ndarray):
+        sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in indices])
+        return torch.from_numpy(sequences)
+
     seed = int(cfg["training"]["seed"])
     _seed_everything(seed)
     train_x, train_y = make_sequences(train_targets)
     val_x, val_y = make_sequences(val_targets)
-    test_x, test_y = make_sequences(test_targets)
+    val_inference_x = make_prediction_sequences(val_inference_indices)
+    test_inference_x = make_prediction_sequences(test_inference_indices)
     train_loader = DataLoader(TensorDataset(train_x, train_y),
                               batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
     model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
@@ -255,14 +273,19 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     model.load_state_dict(best_state)
     model.eval()
     with torch.no_grad():
-        val_prob = torch.softmax(model(val_x), dim=1)[:, 1].numpy()
-        test_prob = torch.softmax(model(test_x), dim=1)[:, 1].numpy()
+        val_prob = torch.softmax(model(val_inference_x), dim=1)[:, 1].numpy()
+        test_prob = torch.softmax(model(test_inference_x), dim=1)[:, 1].numpy()
+
+    # Classification scores remain defined only where a non-neutral label exists;
+    # strategy metrics below use all decision bars, including neutral outcomes.
+    val_labeled_mask = np.isfinite(y[val_inference_indices])
+    test_labeled_mask = np.isfinite(y[test_inference_indices])
 
     fee = float(cfg["evaluation"]["fee_rate_per_side"])
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
     close_frame = pd.DataFrame({"close": closes})
     threshold_selection = _select_validation_threshold(
-        close_frame, val_targets, val_prob, fee, slippage, horizon)
+        close_frame, val_inference_indices, val_prob, fee, slippage, horizon)
     selected_threshold = threshold_selection["selected_threshold"]
     if selected_threshold is None:
         blocked_metrics = {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
@@ -271,16 +294,18 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         validation_paper = blocked_metrics.copy()
         test_paper = blocked_metrics.copy()
     else:
-        validation_paper = _paper_metrics(close_frame, val_targets, val_prob,
+        validation_paper = _paper_metrics(close_frame, val_inference_indices, val_prob,
                                           selected_threshold, fee, slippage, horizon)
-        test_paper = _paper_metrics(close_frame, test_targets, test_prob,
+        test_paper = _paper_metrics(close_frame, test_inference_indices, test_prob,
                                     selected_threshold, fee, slippage, horizon)
     validation = {
-        "classification": classification_metrics(y[val_targets], val_prob),
+        "classification": classification_metrics(y[val_inference_indices][val_labeled_mask],
+                                                   val_prob[val_labeled_mask]),
         "paper": validation_paper,
     }
     test = {
-        "classification": classification_metrics(y[test_targets], test_prob),
+        "classification": classification_metrics(y[test_inference_indices][test_labeled_mask],
+                                                   test_prob[test_labeled_mask]),
         "paper": test_paper,
     }
     candidate_gate = _evaluate_candidate_gate(threshold_selection, test_paper)
@@ -299,12 +324,15 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "threshold_selection": threshold_selection,
         "candidate_gate": candidate_gate,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
-        "sample_counts": {"train": len(train_targets), "validation": len(val_targets),
-                          "test": len(test_targets)},
+        "sample_counts": {"train_labeled": len(train_targets),
+                          "validation_labeled": len(val_targets),
+                          "test_labeled": len(test_targets),
+                          "validation_inference_bars": len(val_inference_indices),
+                          "test_inference_bars": len(test_inference_indices)},
         "scaler": {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()},
         "validation": validation, "test": test, "history": history,
-        "test_time_start": str(times[test_targets[0]]),
-        "test_time_end": str(times[test_targets[-1]]),
+        "test_time_start": str(times[test_inference_indices[0]]),
+        "test_time_end": str(times[test_inference_indices[-1]]),
         "champion_activated": False,
         "note": "Research candidate only. Fusion features are technical + mathematical + point-in-time news; unavailable news is neutral. Independent test is evaluated once; failed holdouts must not be used for tuning. No live orders are possible."
     }
