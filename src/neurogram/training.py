@@ -81,12 +81,19 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     features = build_features(frame).replace([np.inf, -np.inf], np.nan).ffill()
     labels = make_labels(frame, int(cfg["labels"]["horizon_bars"]),
                          float(cfg["labels"]["neutral_band"]))
-    valid = features.notna().all(axis=1) & labels.notna()
-    valid_positions = np.flatnonzero(valid.to_numpy())
-    x_raw = features.loc[valid].to_numpy(dtype=np.float32)
-    y = labels.loc[valid].to_numpy(dtype=np.int64)
-    closes = frame.loc[valid, "close"].to_numpy(dtype=float)
-    times = frame.loc[valid, "open_time"].astype(str).to_numpy()
+    feature_valid = features.notna().all(axis=1)
+    if not feature_valid.any():
+        raise ValueError("No valid feature rows were produced")
+    first_valid = int(np.flatnonzero(feature_valid.to_numpy())[0])
+    # Feature warm-up is a prefix. Keep every subsequent candle, including neutral-label
+    # bars, so sequence windows remain contiguous in real 15m time.
+    features = features.iloc[first_valid:].reset_index(drop=True)
+    labels = labels.iloc[first_valid:].reset_index(drop=True)
+    frame = frame.iloc[first_valid:].reset_index(drop=True)
+    x_raw = features.to_numpy(dtype=np.float32)
+    y = labels.to_numpy(dtype=np.float32)
+    closes = frame["close"].to_numpy(dtype=float)
+    times = frame["open_time"].astype(str).to_numpy()
 
     n = len(x_raw)
     seq_len = int(cfg["training"]["sequence_length"])
@@ -94,12 +101,13 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     train_end = int(n * float(cfg["training"]["train_fraction"]))
     val_end = int(n * (float(cfg["training"]["train_fraction"]) +
                        float(cfg["training"]["validation_fraction"])))
-    # Purge horizon bars at both boundaries so labels cannot cross split boundaries.
-    train_targets = np.arange(seq_len - 1, max(seq_len - 1, train_end - horizon))
-    val_targets = np.arange(train_end, max(train_end, val_end - horizon))
-    test_targets = np.arange(val_end, max(val_end, n - horizon))
+    # Neutral labels are skipped only as targets, never removed from input sequences.
+    eligible = np.flatnonzero(np.isfinite(y))
+    train_targets = eligible[(eligible >= seq_len - 1) & (eligible < train_end - horizon)]
+    val_targets = eligible[(eligible >= train_end) & (eligible < val_end - horizon)]
+    test_targets = eligible[(eligible >= val_end) & (eligible < n - horizon)]
     if min(len(train_targets), len(val_targets), len(test_targets)) == 0:
-        raise ValueError("Not enough data for purged train/validation/test splits")
+        raise ValueError("Not enough labeled data for purged train/validation/test splits")
 
     scaler = StandardScaler()
     scaler.fit(x_raw[:train_end])
