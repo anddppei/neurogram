@@ -30,3 +30,21 @@ forged risk-governor object in the forecast packet.
 
 `tests/test_pipeline.py` checks successful composition, risk veto, missing
 risk state, symbol restriction, and resistance to forged caller approval.
+
+
+## Shadow forecast bridge
+
+`evaluate_and_create_shadow_forecast` composes the decision pipeline with
+`shadow.create_forecast`. It creates a pending 15m shadow record only when
+both the independent risk gate and decision gate approve. Vetoed or abstaining
+decisions create no directional forecast.
+
+The bridge takes the LONG scenario probability as P(up), retaining the actual
+LONG and SHORT scenario probabilities rather than assuming they are exact
+complements. It carries the selected scenario horizon into the shadow record
+and verifies that the shadow direction agrees with the approved action.
+
+The returned record is an in-memory value only. Durable storage, scheduling,
+and later settlement from closed OKX candles still require a separately
+implemented deployment adapter. No claim of live monitoring or persistent
+logging is made.
