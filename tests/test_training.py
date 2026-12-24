@@ -1,0 +1,125 @@
+import numpy as np
+import pandas as pd
+
+from neurogram.training import _paper_metrics
+
+
+def test_paper_metrics_respects_probability_threshold_and_costs():
+    frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 103.0, 104.0]})
+    result = _paper_metrics(frame, np.array([0, 1]), np.array([0.8, 0.5]),
+                            0.6, 0.001, 0.001, 1)
+    assert result["trades"] == 1
+    assert result["net_return"] > 0
+    assert result["win_rate"] == 1.0
+
+
+def test_no_trade_when_probability_is_neutral():
+    frame = pd.DataFrame({"close": [100.0, 101.0, 102.0]})
+    result = _paper_metrics(frame, np.array([0]), np.array([0.5]),
+                            0.6, 0.001, 0.001, 1)
+    assert result["trades"] == 0
+    assert result["net_return"] == 0.0
+
+
+def test_paper_metrics_does_not_overlap_positions():
+    frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 103.0, 104.0]})
+    result = _paper_metrics(frame, np.array([0, 1, 2]), np.array([0.9, 0.9, 0.9]),
+                            0.6, 0.0, 0.0, 2)
+    assert result["trades"] == 2
+
+
+def test_candle_validation_rejects_gaps():
+    import pytest
+    from neurogram.training import _validate_candles
+    frame = pd.DataFrame({
+        "open_time": pd.to_datetime(["2026-01-01T00:00:00Z", "2026-01-01T00:30:00Z"]),
+        "open": [1.0, 1.0], "high": [1.1, 1.1], "low": [0.9, 0.9],
+        "close": [1.0, 1.0], "volume": [10.0, 10.0],
+    })
+    with pytest.raises(ValueError, match="continuous"):
+        _validate_candles(frame)
+
+
+def test_candle_validation_rejects_invalid_ohlc():
+    import pytest
+    from neurogram.training import _validate_candles
+    frame = pd.DataFrame({
+        "open_time": pd.to_datetime(["2026-01-01T00:00:00Z"]),
+        "open": [1.2], "high": [1.1], "low": [0.9],
+        "close": [1.0], "volume": [10.0],
+    })
+    with pytest.raises(ValueError, match="inconsistent"):
+        _validate_candles(frame)
+
+
+def test_candle_validation_rejects_duplicate_timestamps():
+    import pytest
+    from neurogram.training import _validate_candles
+    frame = pd.DataFrame({
+        "open_time": pd.to_datetime(["2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]),
+        "open": [1.0, 1.0], "high": [1.1, 1.1], "low": [0.9, 0.9],
+        "close": [1.0, 1.0], "volume": [10.0, 10.0],
+    })
+    with pytest.raises(ValueError, match="duplicate"):
+        _validate_candles(frame)
+
+
+def test_validation_threshold_selection_fails_closed_when_no_candidate_passes():
+    from neurogram.training import _select_validation_threshold
+    frame = pd.DataFrame({"close": np.linspace(100.0, 90.0, 500)})
+    indices = np.arange(0, 400, 1)
+    probabilities = np.full(len(indices), 0.5)
+    result = _select_validation_threshold(frame, indices, probabilities,
+                                          0.0005, 0.0002, 4, minimum_trades=10)
+    assert result["status"] == "blocked"
+    assert result["selected_threshold"] is None
+    assert result["reason"].startswith("No validation threshold")
+
+
+def test_validation_threshold_selection_records_candidates_without_test_input():
+    from neurogram.training import _select_validation_threshold
+    frame = pd.DataFrame({"close": np.linspace(100.0, 130.0, 500)})
+    indices = np.arange(0, 400, 1)
+    probabilities = np.full(len(indices), 0.9)
+    result = _select_validation_threshold(frame, indices, probabilities,
+                                          0.0, 0.0, 1, minimum_trades=10)
+    assert len(result["candidates"]) == 8
+    assert all(item["trades"] >= 0 for item in result["candidates"])
+    assert result["status"] in {"blocked", "validation_passed"}
+
+
+def test_independent_test_gate_blocks_candidate_when_holdout_fails():
+    from neurogram.training import _evaluate_candidate_gate
+    validation = {"selected_threshold": 0.63}
+    test = {"trades": 59, "net_return": -0.0436, "profit_factor": 0.93,
+            "max_drawdown": 0.1926}
+    result = _evaluate_candidate_gate(validation, test)
+    assert result["status"] == "blocked_independent_test"
+    assert "do not tune" in result["reason"]
+
+
+def test_independent_test_gate_requires_validation_and_minimum_trades():
+    from neurogram.training import _evaluate_candidate_gate
+    good_test = {"trades": 40, "net_return": 0.02, "profit_factor": 1.1,
+                 "max_drawdown": 0.10}
+    assert _evaluate_candidate_gate({"selected_threshold": None}, good_test)["status"] == "blocked_validation"
+    assert _evaluate_candidate_gate({"selected_threshold": 0.63}, {**good_test, "trades": 29})["status"] == "blocked_independent_test"
+    assert _evaluate_candidate_gate({"selected_threshold": 0.63}, good_test)["status"] == "eligible_for_paper_forward_review"
+
+
+def test_inference_indices_include_neutral_bars_and_keep_horizon_in_split():
+    from neurogram.training import _inference_indices
+
+    indices = _inference_indices(start=100, end=200, horizon=4, sequence_length=64)
+    assert indices[0] == 100
+    assert indices[-1] == 195
+    assert len(indices) == 96
+    assert np.array_equal(indices, np.arange(100, 196))
+
+
+def test_inference_indices_respect_sequence_warmup():
+    from neurogram.training import _inference_indices
+
+    indices = _inference_indices(start=0, end=100, horizon=4, sequence_length=64)
+    assert indices[0] == 63
+    assert indices[-1] == 95
