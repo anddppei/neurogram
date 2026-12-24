@@ -64,6 +64,27 @@ horizon; risk budget and abstention reasons; model, feature, config, and experim
 A confidence score is not a probability unless calibrated and verified. Missing or contradictory
 inputs must reduce confidence or force abstention.
 
+## Executable decision gate (initial implementation)
+
+The pure Python gate in `src/neurogram/decision.py` accepts a forecast packet and returns
+`LONG`, `SHORT`, or `NO TRADE`. It is deliberately fail-closed. Its initial defaults require:
+
+- GRAMUSDT, a fully closed decision candle, fresh data, and data-quality score >= 0.95;
+- verified calibrated probabilities and an explicit in-distribution status;
+- explicit confirmation that counter-evidence was reviewed;
+- both LONG and SHORT scenarios, each with supporting/contradicting evidence, invalidation,
+  and a positive decision horizon;
+- best directional probability >= 0.60 and >= 0.10 above the opposing scenario;
+- expected net edge >= 0.0005 after the upstream cost model;
+- independent risk-governor approval, a positive risk fraction within its external cap, and
+  explicit confirmation that no risk escalation/revenge behavior was detected.
+
+Any missing, unknown, or failed gate produces `NO TRADE` with zero risk fraction. The module
+only evaluates a decision packet; it does not fetch market data, calibrate a model, persist
+records, connect to Telegram/TGCloud, or execute paper/live orders. Integration with the
+forecast pipeline and persistent audit journal remains a separate implementation task.
+The module's output is research/paper metadata only and cannot place real orders.
+
 ## Separation of cognition and execution
 
 - Reasoning/forecast layer proposes and explains decisions.
