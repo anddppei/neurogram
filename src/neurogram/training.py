@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from .dataset import make_labels
 from .evaluation import classification_metrics, net_round_trip_return
-from .fusion import build_fusion_features
+from .fusion import build_fusion_features, build_multi_timeframe_features
 from .model import GRAMGRU
 
 
@@ -319,7 +319,7 @@ def _validate_candles(frame: pd.DataFrame) -> None:
 def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                      config_path: str = "configs/default.yaml",
                      output_dir: str = "artifacts/current",
-                     news_events=None) -> dict:
+                     news_events=None, multi_timeframe_candles=None) -> dict:
     """Train with chronological, purged splits; holdout is evaluated exactly once."""
     import yaml
 
@@ -340,9 +340,11 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     _validate_candles(frame)
 
     # A caller may provide point-in-time news records; an absent feed remains neutral.
-    features = build_fusion_features(frame, news_events or []).replace(
-        [np.inf, -np.inf], np.nan
-    ).ffill()
+    features = build_fusion_features(frame, news_events or [])
+    if multi_timeframe_candles:
+        mtf = build_multi_timeframe_features(frame, multi_timeframe_candles)
+        features = pd.concat([features, mtf], axis=1)
+    features = features.replace([np.inf, -np.inf], np.nan).ffill()
     labels = make_labels(
         frame,
         int(cfg["labels"]["horizon_bars"]),
@@ -514,7 +516,9 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "symbol": "GRAMUSDT", "interval": "15m", "paper_only": True,
         "rows": int(n), "features": list(features.columns), "sequence_length": seq_len,
         "news_event_count": len(news_events or []),
-        "fusion_sources": ["technical", "mathematical", "news"],
+        "fusion_sources": ["technical", "mathematical", "news", "multi_timeframe"],
+        "timeframes": sorted((multi_timeframe_candles or {"15m": frame}).keys()),
+        "multi_timeframe_feature_count": int(sum(str(name).startswith("mtf_") for name in features.columns)),
         "news_feed_status": "provided" if news_events else "unavailable_neutral",
         "horizon_bars": horizon, "threshold": selected_threshold,
         "threshold_selection": threshold_selection,
