@@ -5,7 +5,7 @@ import pytest
 from neurogram.fusion import (
     build_fusion_features,
     build_mathematical_features,
-    classify_fusion_signal,
+    classify_fusion_signal,\n    build_multi_timeframe_features,
 )
 
 
@@ -80,3 +80,26 @@ def test_signal_rejects_invalid_scores():
     })
     with pytest.raises(ValueError, match="outside"):
         classify_fusion_signal(row)
+
+
+
+def test_multi_timeframe_features_only_use_closed_candles():
+    base = _candles(12)
+    hourly = pd.DataFrame({
+        "open_time": pd.to_datetime([
+            "2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z",
+            "2026-01-01T02:00:00Z",
+        ]),
+        "open": [10.0, 11.0, 12.0], "high": [11.0, 12.0, 13.0],
+        "low": [9.0, 10.0, 11.0], "close": [10.5, 11.5, 12.5],
+        "volume": [100.0, 110.0, 120.0],
+    })
+    result = build_multi_timeframe_features(base, {"1H": hourly})
+    decision = pd.to_datetime(base["open_time"], utc=True) + pd.Timedelta(minutes=15)
+    # A 01:00 hourly candle is unavailable until 02:00 UTC.
+    assert result.loc[decision < pd.Timestamp("2026-01-01T02:00:00Z"),
+                      "mtf_1H_available"].eq(0).all()
+    assert result.loc[decision >= pd.Timestamp("2026-01-01T02:00:00Z"),
+                      "mtf_1H_available"].eq(1).all()
+    assert result.loc[decision < pd.Timestamp("2026-01-01T02:00:00Z"),
+                      "mtf_1H_age_minutes"].isna().all()
