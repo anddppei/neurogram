@@ -12,6 +12,8 @@ COLUMNS = ["open_time", "open", "high", "low", "close", "volume",
 def download_klines(days: int = 180, interval: str = "15m") -> pd.DataFrame:
     if days < 1 or days > 3650:
         raise ValueError("days must be between 1 and 3650")
+    if interval != "15m":
+        raise ValueError("NEUROGRAM data collection is locked to the 15m interval")
     start_ms = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
     rows, cursor = [], start_ms
     while True:
@@ -33,6 +35,8 @@ def download_klines(days: int = 180, interval: str = "15m") -> pd.DataFrame:
     frame = pd.DataFrame(rows, columns=COLUMNS)
     for col in ["open", "high", "low", "close", "volume", "quote_volume"]:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    frame = frame[pd.to_numeric(frame["close_time"], errors="coerce") < now_ms].copy()
     frame["open_time"] = pd.to_datetime(frame["open_time"], unit="ms", utc=True)
     frame = frame.drop_duplicates("open_time").sort_values("open_time").reset_index(drop=True)
     return frame[["open_time", "open", "high", "low", "close", "volume", "quote_volume"]]
