@@ -129,11 +129,15 @@ def _select_validation_threshold(frame: pd.DataFrame, indices: np.ndarray,
     }
 
 
-def _evaluate_candidate_gate(validation_selection: dict, test_metrics: dict,
-                             minimum_trades: int = 30) -> dict:
-    """Apply a one-time independent holdout gate; never tune on test results."""
+def _evaluate_candidate_gate(validation_selection: dict, test_metrics: dict | None,
+                             minimum_trades: int = 30,
+                             holdout_consumed: bool = False) -> dict:
+    """Apply a one-time holdout gate, or fail closed after its consumption."""
     requirements = {"minimum_trades": minimum_trades, "net_return_gt": 0.0,
                     "profit_factor_gt": 1.0, "max_drawdown_lte": 0.15}
+    if holdout_consumed:
+        return {"status": "blocked_consumed_holdout", "requirements": requirements,
+                "reason": "Historical holdout was already reviewed; use prospective paper-forward evidence instead"}
     if validation_selection.get("selected_threshold") is None:
         return {"status": "blocked_validation", "requirements": requirements,
                 "reason": "Validation did not produce an eligible threshold"}
@@ -255,7 +259,9 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     train_x, train_y = make_sequences(train_targets)
     val_x, val_y = make_sequences(val_targets)
     val_inference_x = make_prediction_sequences(val_inference_indices)
-    test_inference_x = make_prediction_sequences(test_inference_indices)
+    holdout_consumed = bool(cfg["evaluation"].get("historical_holdout_consumed", False))
+    test_inference_x = (None if holdout_consumed else
+                        make_prediction_sequences(test_inference_indices))
     train_loader = DataLoader(TensorDataset(train_x, train_y),
                               batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
     model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
@@ -296,16 +302,19 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     model.eval()
     with torch.no_grad():
         val_prob = torch.softmax(model(val_inference_x), dim=1)[:, 1].numpy()
-        test_prob = torch.softmax(model(test_inference_x), dim=1)[:, 1].numpy()
+        test_prob = (None if holdout_consumed else
+                     torch.softmax(model(test_inference_x), dim=1)[:, 1].numpy())
     # The loss uses inverse-frequency class weights. Correct their induced prior
     # shift before interpreting probabilities or selecting a validation threshold.
     val_prob = _correct_class_weighted_probabilities(val_prob, weights)
-    test_prob = _correct_class_weighted_probabilities(test_prob, weights)
+    if test_prob is not None:
+        test_prob = _correct_class_weighted_probabilities(test_prob, weights)
 
     # Classification scores remain defined only where a non-neutral label exists;
     # strategy metrics below use all decision bars, including neutral outcomes.
     val_labeled_mask = np.isfinite(y[val_inference_indices])
-    test_labeled_mask = np.isfinite(y[test_inference_indices])
+    test_labeled_mask = (None if holdout_consumed else
+                         np.isfinite(y[test_inference_indices]))
 
     fee = float(cfg["evaluation"]["fee_rate_per_side"])
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
@@ -318,23 +327,34 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                            "profit_factor": 0.0, "max_drawdown": 0.0,
                            "status": "blocked_no_validation_threshold"}
         validation_paper = blocked_metrics.copy()
-        test_paper = blocked_metrics.copy()
     else:
         validation_paper = _paper_metrics(close_frame, val_inference_indices, val_prob,
                                           selected_threshold, fee, slippage, horizon)
-        test_paper = _paper_metrics(close_frame, test_inference_indices, test_prob,
-                                    selected_threshold, fee, slippage, horizon)
     validation = {
         "classification": classification_metrics(y[val_inference_indices][val_labeled_mask],
                                                    val_prob[val_labeled_mask]),
         "paper": validation_paper,
     }
-    test = {
-        "classification": classification_metrics(y[test_inference_indices][test_labeled_mask],
-                                                   test_prob[test_labeled_mask]),
-        "paper": test_paper,
-    }
-    candidate_gate = _evaluate_candidate_gate(threshold_selection, test_paper)
+    if holdout_consumed:
+        test_paper = {"status": "not_evaluated_consumed",
+                      "reason": "Historical holdout is retired and is not re-evaluated"}
+        test = test_paper.copy()
+    elif selected_threshold is None:
+        test_paper = blocked_metrics.copy()
+        test = {"classification": classification_metrics(y[test_inference_indices][test_labeled_mask],
+                                                           np.zeros(int(test_labeled_mask.sum()))),
+                "paper": test_paper}
+    else:
+        test_paper = _paper_metrics(close_frame, test_inference_indices, test_prob,
+                                    selected_threshold, fee, slippage, horizon)
+        test = {
+            "classification": classification_metrics(y[test_inference_indices][test_labeled_mask],
+                                                       test_prob[test_labeled_mask]),
+            "paper": test_paper,
+        }
+    candidate_gate = _evaluate_candidate_gate(
+        threshold_selection, None if holdout_consumed else test_paper,
+        holdout_consumed=holdout_consumed)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": model.state_dict(), "input_size": int(x_scaled.shape[1]),
@@ -354,15 +374,16 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                           "validation_labeled": len(val_targets),
                           "test_labeled": len(test_targets),
                           "validation_inference_bars": len(val_inference_indices),
-                          "test_inference_bars": len(test_inference_indices)},
+                          "test_inference_bars": 0 if holdout_consumed else len(test_inference_indices)},
         "scaler": {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()},
         "class_weights": weights.tolist(),
         "probability_correction": "inverse_class_weight_prior_correction",
         "validation": validation, "test": test, "history": history,
+        "historical_holdout_status": "consumed_not_evaluated" if holdout_consumed else "available_for_one_time_evaluation",
         "test_time_start": str(times[test_inference_indices[0]]),
         "test_time_end": str(times[test_inference_indices[-1]]),
         "champion_activated": False,
-        "note": "Research candidate only. Fusion features are technical + mathematical + point-in-time news; unavailable news is neutral. Independent test is evaluated once; failed holdouts must not be used for tuning. No live orders are possible."
+        "note": "Research candidate only. Fusion features are technical + mathematical + point-in-time news; unavailable news is neutral. Historical holdout may be evaluated only once. Once marked consumed, it is not re-evaluated and cannot authorize a candidate; prospective paper-forward evidence is required. No live orders are possible."
     }
     (out / "experiment.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return metadata

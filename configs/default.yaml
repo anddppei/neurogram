@@ -31,3 +31,4 @@ evaluation:
   slippage_rate_per_side: 0.0002
   probability_threshold: 0.60
   paper_only: true
+  historical_holdout_consumed: true

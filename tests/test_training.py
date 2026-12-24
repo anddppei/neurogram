@@ -107,6 +107,18 @@ def test_independent_test_gate_requires_validation_and_minimum_trades():
     assert _evaluate_candidate_gate({"selected_threshold": 0.63}, good_test)["status"] == "eligible_for_paper_forward_review"
 
 
+def test_consumed_historical_holdout_cannot_authorize_candidate():
+    from neurogram.training import _evaluate_candidate_gate
+    result = _evaluate_candidate_gate(
+        {"selected_threshold": 0.63},
+        {"trades": 100, "net_return": 0.20, "profit_factor": 2.0,
+         "max_drawdown": 0.05},
+        holdout_consumed=True,
+    )
+    assert result["status"] == "blocked_consumed_holdout"
+    assert "prospective paper-forward" in result["reason"]
+
+
 def test_inference_indices_include_neutral_bars_and_keep_horizon_in_split():
     from neurogram.training import _inference_indices
 
