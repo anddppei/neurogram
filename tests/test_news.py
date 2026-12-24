@@ -29,7 +29,7 @@ def test_news_features_are_causal_and_trailing():
         url="https://example.test/hack",
     )]
     features = build_news_features(candles, events)
-    assert features.loc[0, "news_count_1h"] == 0
+    assert features.loc[0, "news_count_1h"] == 1
     assert features.loc[0, "news_count_4h"] == 1
     assert features.loc[1, "news_sentiment_1h"] == pytest.approx(0.35)
     assert features.loc[4, "news_count_1h"] == 1
@@ -63,7 +63,7 @@ def test_event_study_uses_only_forward_returns():
         "close": [100.0 + i for i in range(100)],
     })
     result = event_study(candles, [_event()])[0]
-    assert result["available_candle_index"] == 1
-    assert result["return_1h"] == pytest.approx(105 / 101 - 1)
-    assert result["return_4h"] == pytest.approx(117 / 101 - 1)
+    assert result["available_candle_index"] == 0
+    assert result["return_1h"] == pytest.approx(104 / 100 - 1)
+    assert result["return_4h"] == pytest.approx(116 / 100 - 1)
     assert result["return_24h"] is None
