@@ -10,6 +10,7 @@ import requests
 ARCHIVE_BASE = "https://data.binance.vision/data/futures/um"
 OKX_API_BASE = "https://www.okx.com/api/v5/market/history-candles"
 ALLOWED_SYMBOL = "GRAMUSDT"
+ALLOWED_INTERVALS = ("1m", "5m", "15m", "1H", "4H", "1D", "1W")
 OKX_INSTRUMENT = "GRAM-USDT-SWAP"
 COLUMNS = [
     "open_time", "open", "high", "low", "close", "volume",
@@ -104,8 +105,8 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
     quote_volume receives quote-currency volume (volCcyQuote), matching the
     economic units used by the Binance dataset as closely as the API allows.
     """
-    if interval != "15m":
-        raise ValueError("NEUROGRAM data collection is locked to the 15m interval")
+    if interval not in ALLOWED_INTERVALS:
+        raise ValueError(f"Unsupported NEUROGRAM interval: {interval}")
 
     start_ms = int(start.timestamp() * 1000)
     now_ms = int(now.timestamp() * 1000)
@@ -114,7 +115,7 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
     seen_cursors = set()
 
     while True:
-        params = {"instId": OKX_INSTRUMENT, "bar": "15m", "limit": "100"}
+        params = {"instId": OKX_INSTRUMENT, "bar": interval, "limit": "100"}
         if cursor is not None:
             params["after"] = str(cursor)
         response = requests.get(OKX_API_BASE, params=params, timeout=30)
@@ -159,7 +160,7 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
 
     if not rows:
         raise RuntimeError(
-            f"OKX returned no completed {OKX_INSTRUMENT} 15m candles "
+            f"OKX returned no completed {OKX_INSTRUMENT} {interval} candles "
             "for the requested period"
         )
     return _finalize_candles(pd.DataFrame(rows), start_ms, now_ms)
@@ -171,8 +172,8 @@ def download_klines(
     """Load closed GRAMUSDT 15m candles from one exchange, never mix venues."""
     if days < 1 or days > 3650:
         raise ValueError("days must be between 1 and 3650")
-    if interval != "15m":
-        raise ValueError("NEUROGRAM data collection is locked to the 15m interval")
+    if interval not in ALLOWED_INTERVALS:
+        raise ValueError(f"interval must be one of {ALLOWED_INTERVALS}")
     if source not in {"binance", "okx"}:
         raise ValueError("source must be 'binance' or 'okx'")
 
@@ -181,3 +182,18 @@ def download_klines(
     if source == "okx":
         return _download_okx(start, now, interval)
     return _download_binance(start, now, interval)
+
+
+def download_multi_timeframe(days: int = 190, source: str = "okx",
+                             intervals=ALLOWED_INTERVALS) -> dict[str, pd.DataFrame]:
+    """Download each requested GRAMUSDT interval independently from one venue."""
+    requested = tuple(intervals)
+    if not requested or len(set(requested)) != len(requested):
+        raise ValueError("intervals must be a non-empty sequence without duplicates")
+    invalid = set(requested).difference(ALLOWED_INTERVALS)
+    if invalid:
+        raise ValueError(f"Unsupported intervals: {sorted(invalid)}")
+    if source != "okx":
+        raise ValueError("Multi-timeframe research is locked to OKX")
+    return {interval: download_klines(days=days, interval=interval, source=source)
+            for interval in requested}
