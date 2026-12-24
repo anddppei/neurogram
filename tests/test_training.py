@@ -50,3 +50,15 @@ def test_candle_validation_rejects_invalid_ohlc():
     })
     with pytest.raises(ValueError, match="inconsistent"):
         _validate_candles(frame)
+
+
+def test_candle_validation_rejects_duplicate_timestamps():
+    import pytest
+    from neurogram.training import _validate_candles
+    frame = pd.DataFrame({
+        "open_time": pd.to_datetime(["2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]),
+        "open": [1.0, 1.0], "high": [1.1, 1.1], "low": [0.9, 0.9],
+        "close": [1.0, 1.0], "volume": [10.0, 10.0],
+    })
+    with pytest.raises(ValueError, match="duplicate"):
+        _validate_candles(frame)

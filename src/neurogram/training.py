@@ -73,6 +73,8 @@ def _validate_candles(frame: pd.DataFrame) -> None:
     times = pd.to_datetime(frame["open_time"], utc=True, errors="coerce")
     if times.isna().any():
         raise ValueError("Candle timestamps contain invalid values")
+    if times.duplicated().any():
+        raise ValueError("Candle history contains duplicate timestamps")
     if len(times) > 1 and not (times.diff().dropna() == pd.Timedelta(minutes=15)).all():
         raise ValueError("Candle history must be continuous at the 15m interval")
 
@@ -94,7 +96,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     required = {"open_time", "open", "high", "low", "close", "volume"}
     if not required.issubset(frame.columns):
         raise ValueError(f"Candle file missing columns: {sorted(required - set(frame.columns))}")
-    frame = frame.drop_duplicates("open_time").sort_values("open_time").reset_index(drop=True)
+    frame = frame.sort_values("open_time").reset_index(drop=True)
     if len(frame) < 1000:
         raise ValueError("At least 1,000 candles are required before training")
     _validate_candles(frame)
