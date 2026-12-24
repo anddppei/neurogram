@@ -211,7 +211,9 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
     }, "evaluation": {"probability_threshold": 0.60}}
     result = _run_walk_forward_research(
         x_raw, y, closes, train_end=360, seq_len=12, horizon=2,
-        cfg=cfg, fee=0.0005, slippage=0.0002)
+        cfg=cfg, fee=0.0005, slippage=0.0002,
+        feature_names=["core_a", "core_b", "mtf_1H_return_1", "mtf_1H_rsi_6",
+                       "mtf_4H_return_1"])
     assert result["status"] == "completed"
     assert result["fold_count"] == 3
     for fold in result["folds"]:
@@ -220,3 +222,10 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
         assert "classification" in fold["gru"]
         assert "classification" in fold["logistic_baseline"]
         assert fold["gru"]["paper_fixed_threshold"]["trades"] >= 0
+        assert fold["generalization_gap_at_best_epoch"] == (
+            fold["validation_loss_at_best_epoch"] - fold["train_loss_at_best_epoch"]
+        )
+        ablation = fold["multi_timeframe_ablation"]
+        assert ablation["method"] == "fold_local_zero_at_training_mean_inference_ablation"
+        assert set(ablation["groups"]) == {"1H", "4H"}
+        assert ablation["groups"]["1H"]["feature_count"] == 2
