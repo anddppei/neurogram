@@ -40,3 +40,19 @@ production journal.
 - Do not use the already-consumed independent holdout to tune thresholds or
   model parameters. Shadow observations are prospective evidence, not a
   replacement for a separately governed research protocol.
+
+
+## Record-integrity boundary
+
+The pure module validates strict input types, deterministic forecast identity,
+settlement chronology, and mathematical consistency between stored prices,
+gross return, modeled costs, net return, and directional hit. It returns new
+settlement dictionaries without mutating pending inputs.
+
+These checks detect malformed or internally inconsistent records; they do not
+cryptographically authenticate a market candle or prevent a privileged writer
+from replacing every related outcome field consistently. A production adapter
+must therefore retain the original OKX candle payload or canonical candle hash,
+source timestamps, retrieval metadata, and append-only pending/settled events.
+It must enforce unique IDs and prohibit updates/deletes through its storage
+permissions. Aggregate metrics must be reproducible from that event history.
