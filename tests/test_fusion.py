@@ -96,10 +96,12 @@ def test_multi_timeframe_features_only_use_closed_candles():
     })
     result = build_multi_timeframe_features(base, {"1H": hourly})
     decision = pd.to_datetime(base["open_time"], utc=True) + pd.Timedelta(minutes=15)
-    # A 01:00 hourly candle is unavailable until 02:00 UTC.
-    assert result.loc[decision < pd.Timestamp("2026-01-01T02:00:00Z"),
-                      "mtf_1H_available"].eq(0).all()
-    assert result.loc[decision >= pd.Timestamp("2026-01-01T02:00:00Z"),
-                      "mtf_1H_available"].eq(1).all()
-    assert result.loc[decision < pd.Timestamp("2026-01-01T02:00:00Z"),
-                      "mtf_1H_age_minutes"].isna().all()
+    # The 00:00 hourly candle closes at 01:00; 01:00 closes at 02:00.
+    before_first_close = decision < pd.Timestamp("2026-01-01T01:00:00Z")
+    between_closes = (decision >= pd.Timestamp("2026-01-01T01:00:00Z")) & (decision < pd.Timestamp("2026-01-01T02:00:00Z"))
+    after_second_close = decision >= pd.Timestamp("2026-01-01T02:00:00Z")
+    assert result.loc[before_first_close, "mtf_1H_available"].eq(0).all()
+    assert result.loc[between_closes, "mtf_1H_available"].eq(1).all()
+    assert result.loc[after_second_close, "mtf_1H_available"].eq(1).all()
+    assert result.loc[before_first_close, "mtf_1H_age_minutes"].isna().all()
+    assert result.loc[between_closes, "mtf_1H_age_minutes"].between(0, 45).all()
