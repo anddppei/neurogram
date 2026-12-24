@@ -89,7 +89,7 @@ def _select_validation_threshold(frame: pd.DataFrame, indices: np.ndarray,
     best = max(eligible, key=lambda item: (item["net_return"], item["profit_factor"],
                                            -item["max_drawdown"]))
     return {
-        "status": "eligible_for_paper_forward",
+        "status": "validation_passed",
         "selected_threshold": best["threshold"],
         "minimum_trades": minimum_trades,
         "requirements": {"net_return_gt": 0.0, "profit_factor_gt": 1.0,
@@ -98,6 +98,25 @@ def _select_validation_threshold(frame: pd.DataFrame, indices: np.ndarray,
         "candidates": results,
         "reason": "Threshold selected on validation only; test was not used for selection",
     }
+
+
+def _evaluate_candidate_gate(validation_selection: dict, test_metrics: dict,
+                             minimum_trades: int = 30) -> dict:
+    """Apply a one-time independent holdout gate; never tune on test results."""
+    requirements = {"minimum_trades": minimum_trades, "net_return_gt": 0.0,
+                    "profit_factor_gt": 1.0, "max_drawdown_lte": 0.15}
+    if validation_selection.get("selected_threshold") is None:
+        return {"status": "blocked_validation", "requirements": requirements,
+                "reason": "Validation did not produce an eligible threshold"}
+    passed = (test_metrics.get("trades", 0) >= minimum_trades
+              and test_metrics.get("net_return", 0.0) > 0.0
+              and test_metrics.get("profit_factor", 0.0) > 1.0
+              and test_metrics.get("max_drawdown", 1.0) <= 0.15)
+    if not passed:
+        return {"status": "blocked_independent_test", "requirements": requirements,
+                "reason": "Independent holdout failed; do not tune against or reuse this test set"}
+    return {"status": "eligible_for_paper_forward_review", "requirements": requirements,
+            "reason": "Validation and one-time independent holdout gates passed; prospective paper-forward review required"}
 
 
 def _validate_candles(frame: pd.DataFrame) -> None:
@@ -254,6 +273,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "classification": classification_metrics(y[test_targets], test_prob),
         "paper": test_paper,
     }
+    candidate_gate = _evaluate_candidate_gate(threshold_selection, test_paper)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": model.state_dict(), "input_size": int(x_scaled.shape[1]),
@@ -264,6 +284,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "rows": int(n), "features": list(features.columns), "sequence_length": seq_len,
         "horizon_bars": horizon, "threshold": selected_threshold,
         "threshold_selection": threshold_selection,
+        "candidate_gate": candidate_gate,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
         "sample_counts": {"train": len(train_targets), "validation": len(val_targets),
                           "test": len(test_targets)},
@@ -272,7 +293,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "test_time_start": str(times[test_targets[0]]),
         "test_time_end": str(times[test_targets[-1]]),
         "champion_activated": False,
-        "note": "Research candidate only. Test is untouched; no live orders are possible."
+        "note": "Research candidate only. Independent test is evaluated once; failed holdouts must not be used for tuning. No live orders are possible."
     }
     (out / "experiment.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return metadata

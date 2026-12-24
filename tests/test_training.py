@@ -85,4 +85,23 @@ def test_validation_threshold_selection_records_candidates_without_test_input():
                                           0.0, 0.0, 1, minimum_trades=10)
     assert len(result["candidates"]) == 8
     assert all(item["trades"] >= 0 for item in result["candidates"])
-    assert result["status"] in {"blocked", "eligible_for_paper_forward"}
+    assert result["status"] in {"blocked", "validation_passed"}
+
+
+def test_independent_test_gate_blocks_candidate_when_holdout_fails():
+    from neurogram.training import _evaluate_candidate_gate
+    validation = {"selected_threshold": 0.63}
+    test = {"trades": 59, "net_return": -0.0436, "profit_factor": 0.93,
+            "max_drawdown": 0.1926}
+    result = _evaluate_candidate_gate(validation, test)
+    assert result["status"] == "blocked_independent_test"
+    assert "do not tune" in result["reason"]
+
+
+def test_independent_test_gate_requires_validation_and_minimum_trades():
+    from neurogram.training import _evaluate_candidate_gate
+    good_test = {"trades": 40, "net_return": 0.02, "profit_factor": 1.1,
+                 "max_drawdown": 0.10}
+    assert _evaluate_candidate_gate({"selected_threshold": None}, good_test)["status"] == "blocked_validation"
+    assert _evaluate_candidate_gate({"selected_threshold": 0.63}, {**good_test, "trades": 29})["status"] == "blocked_independent_test"
+    assert _evaluate_candidate_gate({"selected_threshold": 0.63}, good_test)["status"] == "eligible_for_paper_forward_review"
