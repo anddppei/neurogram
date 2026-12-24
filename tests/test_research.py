@@ -53,7 +53,8 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
         assert saved_data.exists()
         assert len(item["sha256"]) == 64
         assert item["sha256"] == research._sha256(saved_data)
-        assert item["candle_count"] == len(candles) if interval == "15m" else item["candle_count"] == len(candles.iloc[::4])
+        expected_frame = candles if interval == "15m" else candles.iloc[::4]
+        assert item["candle_count"] == len(expected_frame)
     assert saved["timeframes"]["15m"]["data_file"] == result["data_files"]["15m"]["path"]
     assert result["champion_activated"] is False
     assert saved["git_sha"] == os.getenv("GITHUB_SHA")
