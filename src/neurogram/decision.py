@@ -50,8 +50,13 @@ def decide(snapshot: dict, policy: dict | None = None) -> dict:
         "minimum_data_quality": 0.95,
         "minimum_net_edge": 0.0005,
     }
+    # Configuration may make gates stricter, never weaker than the safety floors.
     if policy:
-        rules.update(policy)
+        for key, floor in rules.items():
+            candidate = policy.get(key)
+            if (isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
+                    and isfinite(candidate)):
+                rules[key] = max(floor, float(candidate))
     reasons: list[str] = []
 
     if not isinstance(snapshot, dict):
