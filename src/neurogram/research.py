@@ -20,6 +20,25 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _history_coverage(candles, requested_days: int) -> dict:
+    """Describe actual archive coverage; never imply missing history was downloaded."""
+    start = pd.to_datetime(candles["open_time"].iloc[0], utc=True)
+    end = pd.to_datetime(candles["open_time"].iloc[-1], utc=True)
+    actual_days = max(0.0, (end - start).total_seconds() / 86400)
+    ratio = min(1.0, actual_days / requested_days) if requested_days > 0 else 0.0
+    complete = ratio >= 0.95
+    return {
+        "requested_days": int(requested_days),
+        "actual_days": round(actual_days, 3),
+        "coverage_ratio": round(ratio, 4),
+        "status": "complete" if complete else "partial",
+        "warning": None if complete else (
+            "Exchange archive contains less history than requested; "
+            "results must not be described as a full requested-period study."
+        ),
+    }
+
+
 def run_research(days: int = 180, data_dir: str = "data",
                  runs_dir: str = "artifacts/runs",
                  config_path: str = "configs/default.yaml") -> dict:
@@ -44,6 +63,11 @@ def run_research(days: int = 180, data_dir: str = "data",
             raise ValueError("Downloaded history has fewer than 1,000 closed candles")
         candles.to_csv(candles_path, index=False)
         result = train_experiment(str(candles_path), config_path, str(root))
+        history_coverage = _history_coverage(candles, days)
+        result["history_coverage"] = history_coverage
+        (root / "experiment.json").write_text(
+            json.dumps(result, indent=2), encoding="utf-8"
+        )
         manifest = {
             "run_id": run_id,
             "created_at": datetime.now(UTC).isoformat(),
@@ -55,6 +79,7 @@ def run_research(days: int = 180, data_dir: str = "data",
             "data_retained": False,
             "candle_start": candles["open_time"].iloc[0].isoformat(),
             "candle_end": candles["open_time"].iloc[-1].isoformat(),
+            "history_coverage": history_coverage,
             "config_sha256": _sha256(Path(config_path)),
             "git_sha": os.getenv("GITHUB_SHA"),
             "paper_only": True,

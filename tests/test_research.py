@@ -37,6 +37,12 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
     assert result["symbol"] == "GRAMUSDT"
     assert result["interval"] == "15m"
     assert result["candle_count"] == 1000
+    assert result["history_coverage"]["status"] == "partial"
+    assert result["history_coverage"]["requested_days"] == 365
+    assert result["history_coverage"]["actual_days"] < 11
+    saved_report = json.loads((run_dir / "experiment.json").read_text())
+    assert saved_report["history_coverage"] == result["history_coverage"]
+    assert saved["history_coverage"] == result["history_coverage"]
     assert len(result["data_sha256"]) == 64
     assert result["champion_activated"] is False
     assert saved["git_sha"] == os.getenv("GITHUB_SHA")
