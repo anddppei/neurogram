@@ -1,5 +1,12 @@
 name: GRAMUSDT Research
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/neurogram/**"
+      - "configs/default.yaml"
+      - "pyproject.toml"
+      - ".github/workflows/research.yml"
   workflow_dispatch:
     inputs:
       days:
