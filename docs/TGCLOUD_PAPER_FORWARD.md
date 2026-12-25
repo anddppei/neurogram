@@ -26,7 +26,7 @@ The TGCloud JavaScript runtime does not run the Python/PyTorch training environm
 
 Before paper-forward can collect forecast outcomes, the approved model must be exported with its exact feature list, scaler parameters, GRU weights, architecture, and model/config/code hashes into a runtime format that can be evaluated in the TGCloud JavaScript isolate. The feature calculations and probability output must be parity-tested against Python on fixed historical fixtures. No forecast should be emitted until that parity test passes and the candidate is explicitly selected for paper-only observation.
 
-The current GRU-16 comparison is an internal research diagnostic, not a deployed candidate artifact. It is not automatically promoted. The retired historical holdout remains unavailable for tuning.
+The compact GRU-16 candidate is now exported as an offline research artifact (candidate SHA-256 `e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e`). Its exact candle-to-feature-to-scaler-to-GRU inference path has passed a committed CI parity test against PyTorch on 100 contiguous real OKX GRAMUSDT 15m candles (GitHub Actions run `51757304291`). This is numerical implementation parity only: the candidate has not been deployed into TGCloud, is not connected to the scheduled task, and cannot create forecasts. The retired historical holdout remains unavailable for tuning.
 
 ## Deploy and migrate
 
@@ -47,3 +47,11 @@ The current GRU-16 comparison is an internal research diagnostic, not a deployed
 6. Run `npx tgcloud tasks` and `npx tgcloud status` to verify the schedule and deployment.
 
 The GitHub repository currently contains the code only. A successful GitHub CI run does not mean TGCloud deployment, migration, or scheduled execution has occurred.
+
+
+## Candidate parity status — 2026-12-25
+
+- Latest compact GRU-16 candidate SHA-256: `e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e`.
+- CI run [51757304291](https://github.com/anddppei/neurogram/actions/runs/51757304291) passed Python and TGCloud suites, including full candidate inference parity against PyTorch on 100 contiguous real GRAMUSDT 15m candles (logits and both probability outputs, tolerance 1e-5).
+- The next engineering stage is a separately gated, inference-only TGCloud observation path. It must log model hash, candle timestamp, features/inference result and execution status without writing forecasts or placing orders until explicitly reviewed.
+- Current schedule remains candle ingestion and settlement only. Forecast creation is disabled; real orders are disabled; Champion is not activated.
