@@ -12,6 +12,13 @@ export default async function getStatus() {
   const candleCount = await db.$count(marketCandles);
   const forecastCount = await db.$count(shadowForecasts);
   const inferenceObservationCount = await db.$count(inferenceObservations);
+  const nowMs = Date.now();
+  const observationAgeMs = latestInference
+    ? nowMs - Date.parse(latestInference.candleCloseTime)
+    : null;
+  const observationFresh = Number.isFinite(observationAgeMs)
+    && observationAgeMs >= 0
+    && observationAgeMs <= 30 * 60 * 1000;
 
   return {
     symbol: 'GRAMUSDT',
@@ -19,7 +26,7 @@ export default async function getStatus() {
     mode: 'paper',
     realOrdersEnabled: false,
     status: latestRun?.status === 'success'
-      ? (latestInference ? 'observation_active' : 'data_collection_active')
+      ? (observationFresh ? 'observation_active' : latestInference ? 'observation_stale' : 'data_collection_active')
       : latestRun?.status === 'failed' ? 'cycle_failed' : 'awaiting_first_successful_cycle',
     collectionStatus: latestRun?.status === 'success' ? 'data_collection_active'
       : latestRun?.status === 'failed' ? 'collection_cycle_failed' : 'awaiting_first_successful_cycle',
@@ -27,7 +34,10 @@ export default async function getStatus() {
     latestClosedCandle: latestRun?.details?.latestClosedCandle ?? null,
     candleCount,
     forecastCount,
-    modelStatus: latestInference ? 'observation_active' : 'deployed_waiting_for_first_inference',
+    modelStatus: observationFresh ? 'observation_active'
+      : latestInference ? 'observation_stale' : 'deployed_waiting_for_first_inference',
+    observationFresh,
+    observationAgeMinutes: observationAgeMs === null ? null : Math.round(observationAgeMs / 60000),
     inferenceMode: 'observation_only',
     inferenceObservationCount,
     lastInference: latestInference ? {
@@ -37,13 +47,17 @@ export default async function getStatus() {
       rawProbabilityUp: latestInference.rawProbabilityUp,
       observationThreshold: latestInference.observationThreshold,
       createdAt: latestInference.createdAt.toISOString(),
+      fresh: observationFresh,
+      ageMinutes: observationAgeMs === null ? null : Math.round(observationAgeMs / 60000),
     } : null,
     forecastGeneration: 'disabled',
     lastSignal: latestForecast
       ? { direction: latestForecast.direction, probabilityUp: latestForecast.probabilityUp, createdAt: latestForecast.createdAt.toISOString() }
       : null,
-    message: latestRun?.status === 'success' && latestInference
-      ? 'Сбор закрытых свечей OKX работает. Модель выполняет инференс и сохраняет наблюдения; прогнозы и ордера отключены.'
+    message: latestRun?.status === 'success' && observationFresh
+      ? 'Сбор закрытых свечей OKX работает. Последнее наблюдение модели свежее; прогнозы и ордера отключены.'
+      : latestRun?.status === 'success' && latestInference
+        ? 'Последнее наблюдение модели устарело. Проверьте расписание и журнал циклов; прогнозы и ордера отключены.'
       : latestRun?.status === 'success'
         ? 'Сбор данных работает. Ожидается первое наблюдение модели; прогнозы и ордера отключены.'
         : latestRun?.status === 'failed'
