@@ -238,6 +238,54 @@ def _run_feature_variant_comparison(
         "interpretation_policy": "Compare fold-by-fold after-cost paper metrics; do not select by accuracy or a single profitable fold.",
     }
 
+
+def _run_model_complexity_comparison(
+    features: pd.DataFrame, y: np.ndarray, closes: np.ndarray,
+    train_end: int, seq_len: int, horizon: int, cfg: dict,
+    fee: float, slippage: float,
+) -> dict:
+    """Compare a compact regularized GRU with a fixed regularized linear baseline."""
+    variants = {
+        "reference_gru_64": {
+            "hidden_size": int(cfg["training"]["hidden_size"]),
+            "model_dropout": float(cfg["training"].get("model_dropout", 0.2)),
+            "weight_decay": float(cfg["training"].get("weight_decay", 0.01)),
+        },
+        "compact_gru_16": {
+            "hidden_size": 16, "model_dropout": 0.35, "weight_decay": 0.05,
+        },
+    }
+    results = {}
+    base_columns = _feature_variant_columns(list(features.columns))["base_15m"]
+    base_features = features.loc[:, base_columns]
+    for name, settings in variants.items():
+        variant_cfg = json.loads(json.dumps(cfg))
+        variant_cfg["training"].update(settings)
+        # Keep the linear comparator identical across GRU variants.
+        variant_cfg["training"]["logistic_c"] = 0.1
+        matrix = base_features.to_numpy(dtype=np.float32)
+        result = _run_walk_forward_research(
+            matrix, y, closes, train_end, seq_len, horizon, variant_cfg,
+            fee, slippage, base_columns,
+        )
+        result["feature_count"] = len(base_columns)
+        result["feature_names"] = base_columns
+        result["model_settings"] = settings
+        results[name] = result
+    return {
+        "status": "completed" if all(item.get("fold_count", 0) >= 2 for item in results.values()) else "incomplete",
+        "purpose": "pre_registered_15m_only_model_complexity_comparison",
+        "features": "base_15m_only",
+        "threshold_policy": "fixed_config_threshold_no_variant_or_fold_optimization",
+        "threshold": float(cfg["evaluation"]["probability_threshold"]),
+        "scaler_policy": "fit_separately_on_each_fold_training_era",
+        "holdout_access": False,
+        "linear_baseline": "same_logistic_C_0.1_in_each_variant",
+        "variants": results,
+        "interpretation_policy": "Compare after-cost paper metrics fold-by-fold; no winner selection from one fold and no Champion promotion.",
+    }
+
+
 def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndarray,
                                train_end: int, seq_len: int, horizon: int,
                                cfg: dict, fee: float, slippage: float,
@@ -263,6 +311,7 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         weights = counts.sum() / np.maximum(counts, 1)
         weights = weights / weights.mean()
         baseline = LogisticRegression(
+            C=float(cfg["training"].get("logistic_c", 1.0)),
             max_iter=500, class_weight={0: float(weights[0]), 1: float(weights[1])},
             random_state=int(cfg["training"]["seed"]),
         )
@@ -277,8 +326,14 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         loader = DataLoader(TensorDataset(train_x, train_y),
                             batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
         criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
-        model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
-        optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg["training"]["learning_rate"]))
+        model = GRAMGRU(
+            x_scaled.shape[1], int(cfg["training"]["hidden_size"]),
+            dropout=float(cfg["training"].get("model_dropout", 0.2)),
+        )
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=float(cfg["training"]["learning_rate"]),
+            weight_decay=float(cfg["training"].get("weight_decay", 0.01)),
+        )
         best_loss, best_state, stale, best_epoch = float("inf"), None, 0, 0
         patience = int(cfg["training"]["patience"])
         for epoch in range(int(cfg["training"]["epochs"])):
@@ -505,6 +560,11 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         float(cfg["evaluation"]["fee_rate_per_side"]),
         float(cfg["evaluation"]["slippage_rate_per_side"]),
     )
+    model_complexity_comparison = _run_model_complexity_comparison(
+        features, y, closes, train_end, seq_len, horizon, cfg,
+        float(cfg["evaluation"]["fee_rate_per_side"]),
+        float(cfg["evaluation"]["slippage_rate_per_side"]),
+    )
     # Keep the legacy walk_forward field stable for existing report consumers.
     walk_forward = feature_variant_comparison["variants"].get(
         "full_context", {"status": "missing_full_context", "fold_count": 0, "folds": []}
@@ -650,6 +710,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "threshold_selection": threshold_selection,
         "walk_forward": walk_forward,
         "feature_variant_comparison": feature_variant_comparison,
+        "model_complexity_comparison": model_complexity_comparison,
         "candidate_gate": candidate_gate,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
         "sample_counts": {"train_labeled": len(train_targets),
