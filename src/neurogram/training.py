@@ -601,8 +601,14 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                         make_prediction_sequences(test_inference_indices))
     train_loader = DataLoader(TensorDataset(train_x, train_y),
                               batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
-    model = GRAMGRU(x_scaled.shape[1], int(cfg["training"]["hidden_size"]))
-    optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg["training"]["learning_rate"]))
+    model = GRAMGRU(
+        x_scaled.shape[1], int(cfg["training"]["hidden_size"]),
+        dropout=float(cfg["training"].get("model_dropout", 0.2)),
+    )
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=float(cfg["training"]["learning_rate"]),
+        weight_decay=float(cfg["training"].get("weight_decay", 0.01)),
+    )
     counts = np.bincount(y[train_targets].astype(np.int64), minlength=2).astype(float)
     weights = counts.sum() / np.maximum(counts, 1)
     weights = weights / weights.mean()
