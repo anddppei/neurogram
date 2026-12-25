@@ -1,0 +1,38 @@
+name: Deploy TGCloud
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tgcloud/**"
+      - "tgcloud.jsonc"
+      - "miniapp/**"
+      - "package.json"
+      - ".github/workflows/deploy-tgcloud.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: neurogram-tgcloud-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ secrets.TGCLOUD_TOKEN != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    env:
+      TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm install --no-audit --no-fund
+      - run: npx tgcloud status
+      - run: npx tgcloud push
+      - run: npx tgcloud migrate --safe
+      - run: npx tgcloud run tasks/gramResearch '{}'
+      - run: npx tgcloud tasks
