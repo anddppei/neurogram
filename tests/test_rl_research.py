@@ -2,8 +2,9 @@ import numpy as np
 import pytest
 
 
-gym = pytest.importorskip("gymnasium")
 from neurogram.rl_research import GramPaperTradingEnv
+
+pytest.importorskip("gymnasium")
 
 
 def test_ppo_environment_is_paper_only_and_charges_turnover():
