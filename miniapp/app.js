@@ -37,6 +37,18 @@
       $('trained').textContent = status.lastCycleAt
         ? new Date(status.lastCycleAt).toLocaleString()
         : '—';
+      $('last-candle').textContent = status.latestClosedCandle
+        ? new Date(status.latestClosedCandle).toLocaleString()
+        : '—';
+      $('observation-age').textContent = status.observationAgeMinutes == null
+        ? '—'
+        : `${status.observationAgeMinutes} мин · ${status.observationFresh ? 'свежее' : 'устарело'}`;
+      const cycle = status.lastCycle;
+      $('cycle-write').textContent = !cycle ? 'Нет данных'
+        : cycle.status === 'failed' ? `Ошибка: ${cycle.error || 'без описания'}`
+          : cycle.inferenceObservationInserted === true ? 'Новое наблюдение записано'
+            : cycle.inferenceObservationInserted === false ? 'Наблюдение уже существовало'
+              : 'Цикл завершён';
       $('signal').textContent = 'Отключены · режим наблюдения';
       $('observations').textContent = String(status.inferenceObservationCount ?? 0);
       $('probability').textContent = status.lastInference
