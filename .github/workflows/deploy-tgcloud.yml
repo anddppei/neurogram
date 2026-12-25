@@ -58,7 +58,7 @@ jobs:
           if candidate.get('forecast_creation_enabled') is not False or candidate.get('real_orders_enabled') is not False:
               raise SystemExit('candidate safety flags are not disabled')
           module = 'export const candidate = ' + json.dumps(candidate, separators=(',', ':'), ensure_ascii=False) + ';' + chr(10)
-          module += 'export const candidateSha256 = ' + json.dumps(actual) + ';\\n'
+          module += 'export const candidateSha256 = ' + json.dumps(actual) + ';' + chr(10)
           Path('tgcloud/lib/candidateModel.js').write_text(module)
           print(f'Verified and staged GRU-16 candidate {actual}')
           PY
