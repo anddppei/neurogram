@@ -38,9 +38,12 @@ jobs:
       - name: Download GRAMUSDT history and train candidate
         env:
           GITHUB_SHA: ${{ github.sha }}
+          PYTHONUNBUFFERED: "1"
         run: |
           DAYS="${{ inputs.days || '190' }}"
-          neurogram run --days "$DAYS" --source okx
+          echo "Research started: $(date -u +%FT%TZ); days=$DAYS; runner=$(uname -a)"
+          timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx
+          echo "Research command finished: $(date -u +%FT%TZ)"
       - name: Upload versioned research run
         if: always()
         uses: actions/upload-artifact@v4
