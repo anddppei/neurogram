@@ -51,3 +51,16 @@ This is well inside the planned `1e-5` tolerance and verifies the actual exporte
 - Champion: not activated.
 - Real orders: disabled.
 - Next gate: reproducible end-to-end parity fixtures followed by a separately monitored prospective paper-forward period. Do not tune against or reopen the retired holdout.
+
+
+## Addendum — latest compact candidate export (research run 51751730153)
+
+The review above records an earlier compact candidate and remains as a historical snapshot. The latest candidate is a distinct export from research run `51751730153`:
+
+- Candidate SHA-256: `e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e`.
+- 15m dataset: 18,239 candles / 189.979 days of the requested 190 days (99.99%); the 1W series is partial and is not used by this base_15m candidate.
+- Architecture: compact GRU-16, 17 base_15m features, 64-bar sequence, fixed 3-epoch refit, 7,686 targets; training cutoff `2026-12-04 16:15 UTC`. The retired historical holdout was not used for refit and remains closed.
+- Fixed-threshold 0.60 compact-GRU walk-forward results: fold 1, 102 trades, 42.16% wins, -6.89% net return, PF 0.816, 8.83% max drawdown; fold 2, 43 trades, 39.53% wins, +0.45% net return, PF 1.066, 2.33% max drawdown; fold 3, 81 trades, 53.09% wins, +4.18% net return, PF 1.160, 6.16% max drawdown. Two folds were positive but results are mixed and do not establish a robust edge.
+- A separate validation-only threshold selection at 0.70 produced 36 trades, 61.11% wins, +8.75% net return, PF 1.751, and 2.52% max drawdown. This is validation-only evidence and must not be attributed to the exported fixed-0.60 candidate or treated as prospective performance.
+- Latest candidate end-to-end inference parity against PyTorch on 100 contiguous real OKX GRAMUSDT 15m candles passed CI run `51757304291` at 1e-5 tolerance. This verifies implementation parity for the tested window, not predictive performance.
+- Current state remains export-only. The model is not yet deployed to TGCloud; forecast creation and real orders are disabled; Champion is not activated. The next gate is a separately monitored inference-only observation path followed by prospective paper-forward evidence.
