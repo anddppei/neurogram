@@ -14,9 +14,18 @@ on:
         required: false
         default: "190"
       seed:
-        description: Reproducible GRU training seed (run separate jobs for each seed)
+        description: Reproducible GRU training seed for a single run
         required: false
         default: "42"
+      compare_seeds:
+        description: Compare multiple seeds on one immutable downloaded dataset
+        type: boolean
+        required: false
+        default: false
+      seeds:
+        description: Comma-separated seeds for the frozen-dataset comparison
+        required: false
+        default: "42,123,2026"
   schedule:
     - cron: "17 3 * * 1"
 permissions:
@@ -46,8 +55,13 @@ jobs:
         run: |
           DAYS="${{ inputs.days || '190' }}"
           SEED="${{ inputs.seed || '42' }}"
-          echo "Research started: $(date -u +%FT%TZ); days=$DAYS; seed=$SEED; runner=$(uname -a)"
-          timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx --seed "$SEED"
+          SEEDS="${{ inputs.seeds || '42,123,2026' }}"
+          echo "Research started: $(date -u +%FT%TZ); days=$DAYS; seed=$SEED; seeds=$SEEDS; runner=$(uname -a)"
+          if [ "${{ inputs.compare_seeds || 'false' }}" = "true" ]; then
+            timeout --signal=TERM --kill-after=60s 40m neurogram compare-seeds --days "$DAYS" --source okx --seeds "$SEEDS"
+          else
+            timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx --seed "$SEED"
+          fi
           echo "Research command finished: $(date -u +%FT%TZ)"
       - name: Upload versioned research run
         if: always()
@@ -56,6 +70,8 @@ jobs:
           name: neurogram-gramusdt-${{ github.run_id }}
           path: |
             artifacts/runs/
+            artifacts/datasets/
+            artifacts/seed-comparison.json
             !artifacts/runs/**/FAILED
           if-no-files-found: warn
           retention-days: 30
