@@ -35,23 +35,14 @@ jobs:
         run: |
           set -euo pipefail
           ARTIFACT_ZIP=/tmp/neurogram-candidate.zip
-          curl -fsSL -L \\
-            -H "Authorization: Bearer ${GH_TOKEN}" \\
-            -H "Accept: application/vnd.github+json" \\
-            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/17836261849/zip" \\
+          curl -fsSL -L \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/17836261849/zip" \
             -o "${ARTIFACT_ZIP}"
-          unzip -Z1 "${ARTIFACT_ZIP}" | grep -q '/compact_gru16_candidate.json
-          npx tgcloud status
-          npx tgcloud push
-          npx tgcloud migrate --safe
-          npx tgcloud run tasks/gramResearch '{}'
-          npx tgcloud tasks
-      - name: Skip until the repository secret is configured
-        if: ${{ env.TGCLOUD_TOKEN == '' }}
-        run: echo "TGCloud deployment skipped; add the TGCLOUD_TOKEN repository secret to enable it."
-
-          unzip -p "${ARTIFACT_ZIP}" \\
-            "gramusdt-15m-okx-20261225T080349Z/compact_gru16_candidate.json" \\
+          unzip -Z1 "${ARTIFACT_ZIP}" | grep -q 'compact_gru16_candidate.json$'
+          unzip -p "${ARTIFACT_ZIP}" \
+            "gramusdt-15m-okx-20261225T080349Z/compact_gru16_candidate.json" \
             > /tmp/compact_gru16_candidate.json
           python3 - <<'PY'
           import hashlib, json
