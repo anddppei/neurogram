@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json",
+  "static": {
+    "source": "miniapp",
+    "spa": false
+  },
+  "schedules": {
+    "gramusdt-paper-cycle": {
+      "task": "gramResearch",
+      "cron": "*/15 * * * *"
+    }
+  }
+}
