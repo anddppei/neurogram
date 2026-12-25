@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, eq, gte, lte } from 'sdk/db';
-import { marketCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { inferenceObservations, marketCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
@@ -45,6 +45,67 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
     }
   }
   return inserted;
+}
+
+export async function persistInferenceObservation({
+  observationId,
+  symbol,
+  interval,
+  modelSha256,
+  candleId,
+  candleCloseTime,
+  candleHash,
+  logits,
+  rawProbabilityUp,
+  probabilityUp,
+  observationThreshold,
+  createdAt = new Date(),
+}) {
+  const values = {
+    observationId,
+    symbol,
+    interval,
+    modelSha256,
+    candleId,
+    candleCloseTime,
+    candleHash,
+    logits,
+    rawProbabilityUp,
+    probabilityUp,
+    observationThreshold,
+    createdAt,
+  };
+  const assertSameObservation = (prior) => {
+    if (!prior
+        || prior.modelSha256 !== modelSha256
+        || prior.candleHash !== candleHash
+        || prior.candleId !== candleId
+        || prior.symbol !== symbol
+        || prior.interval !== interval
+        || JSON.stringify(prior.logits) !== JSON.stringify(logits)
+        || prior.rawProbabilityUp !== rawProbabilityUp
+        || prior.probabilityUp !== probabilityUp
+        || prior.observationThreshold !== observationThreshold) {
+      throw new Error(`Immutable inference observation changed: ${observationId}`);
+    }
+  };
+
+  const existing = await db.select().from(inferenceObservations)
+    .where(eq(inferenceObservations.observationId, observationId)).get();
+  if (existing) {
+    assertSameObservation(existing);
+    return false;
+  }
+  try {
+    await db.insert(inferenceObservations).values(values).run();
+    return true;
+  } catch (error) {
+    const raced = await db.select().from(inferenceObservations)
+      .where(eq(inferenceObservations.observationId, observationId)).get();
+    if (!raced) throw error;
+    assertSameObservation(raced);
+    return false;
+  }
 }
 
 export async function settleDueForecasts(candles, now = new Date()) {

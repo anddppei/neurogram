@@ -1,14 +1,17 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
-import { marketCandles, shadowForecasts, systemRuns } from '../schema.js';
+import { inferenceObservations, marketCandles, shadowForecasts, systemRuns } from '../schema.js';
 
 export default async function getStatus() {
   const latestRun = await db.select().from(systemRuns)
     .orderBy(desc(systemRuns.startedAt)).limit(1).get();
   const latestForecast = await db.select().from(shadowForecasts)
     .orderBy(desc(shadowForecasts.createdAt)).limit(1).get();
+  const latestInference = await db.select().from(inferenceObservations)
+    .orderBy(desc(inferenceObservations.createdAt)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
   const forecastCount = await db.$count(shadowForecasts);
+  const inferenceObservationCount = await db.$count(inferenceObservations);
 
   return {
     symbol: 'GRAMUSDT',
@@ -20,13 +23,23 @@ export default async function getStatus() {
     latestClosedCandle: latestRun?.details?.latestClosedCandle ?? null,
     candleCount,
     forecastCount,
-    modelStatus: 'not_deployed',
-    forecastGeneration: 'disabled_until_verified_model_inference_is_deployed',
+    modelStatus: latestInference ? 'observation_active' : 'deployed_waiting_for_first_inference',
+    inferenceMode: 'observation_only',
+    inferenceObservationCount,
+    lastInference: latestInference ? {
+      modelSha256: latestInference.modelSha256,
+      candleCloseTime: latestInference.candleCloseTime,
+      probabilityUp: latestInference.probabilityUp,
+      rawProbabilityUp: latestInference.rawProbabilityUp,
+      observationThreshold: latestInference.observationThreshold,
+      createdAt: latestInference.createdAt.toISOString(),
+    } : null,
+    forecastGeneration: 'disabled',
     lastSignal: latestForecast
       ? { direction: latestForecast.direction, probabilityUp: latestForecast.probabilityUp, createdAt: latestForecast.createdAt.toISOString() }
       : null,
     message: latestRun?.status === 'success'
-      ? 'Сбор закрытых свечей OKX работает. Генерация прогнозов ожидает подключения проверенной модели.'
+      ? 'Сбор закрытых свечей OKX и наблюдение за моделью выполняются без создания прогнозов и ордеров.'
       : 'Ожидается первый успешный цикл сбора данных OKX.',
   };
 }

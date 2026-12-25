@@ -1,14 +1,44 @@
 import { fetch } from 'sdk';
+import { candidate, candidateSha256 } from '../lib/candidateModel.js';
+import { inferCompactCandidate } from '../lib/candidate.js';
 import { fetchClosedCandles } from '../lib/okx.js';
-import { persistClosedCandles, recordSystemRun, settleDueForecasts } from '../lib/shadowStore.js';
+import {
+  persistClosedCandles,
+  persistInferenceObservation,
+  recordSystemRun,
+  settleDueForecasts,
+} from '../lib/shadowStore.js';
+
+const EXPECTED_CANDIDATE_SHA256 = 'e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e';
 
 export default async function gramResearchTask() {
   const startedAt = new Date();
   const runId = `gramusdt-15m-${startedAt.getTime()}`;
 
   try {
+    if (candidateSha256 !== EXPECTED_CANDIDATE_SHA256) {
+      throw new Error('deployed GRU-16 candidate hash does not match the approved research artifact');
+    }
     const candles = await fetchClosedCandles({ fetchImpl: fetch, nowMs: Date.now(), limit: 100 });
+    if (!candles.length) throw new Error('OKX returned no closed GRAMUSDT 15m candles');
+
     const candlesInserted = await persistClosedCandles(candles, new Date());
+    const inference = inferCompactCandidate(candles, candidate);
+    const latestCandle = candles[candles.length - 1];
+    const observationInserted = await persistInferenceObservation({
+      observationId: `${candidateSha256}:${latestCandle.candleId}`,
+      symbol: inference.symbol,
+      interval: inference.interval,
+      modelSha256: candidateSha256,
+      candleId: latestCandle.candleId,
+      candleCloseTime: latestCandle.closeTime,
+      candleHash: latestCandle.sourceHash,
+      logits: inference.logits,
+      rawProbabilityUp: inference.rawProbabilityUp,
+      probabilityUp: inference.probabilityUp,
+      observationThreshold: inference.observationThreshold,
+      createdAt: new Date(),
+    });
     const settlement = await settleDueForecasts(candles, new Date());
     const finishedAt = new Date();
     const details = {
@@ -17,12 +47,20 @@ export default async function gramResearchTask() {
       interval: '15m',
       candlesFetched: candles.length,
       candlesInserted,
-      latestClosedCandle: candles[candles.length - 1].closeTime,
+      latestClosedCandle: latestCandle.closeTime,
+      inferenceMode: 'observation_only',
+      modelSha256: candidateSha256,
+      inferenceObservationInserted: observationInserted,
+      inferenceObservationId: `${candidateSha256}:${latestCandle.candleId}`,
+      rawProbabilityUp: inference.rawProbabilityUp,
+      probabilityUp: inference.probabilityUp,
+      observationThreshold: inference.observationThreshold,
+      thresholdIsValidated: false,
+      forecastCreation: 'disabled',
+      realOrdersEnabled: false,
       settlementsDue: settlement.due,
       forecastsSettled: settlement.settled,
       forecastsAwaitingCandle: settlement.awaitingCandle,
-      forecastCreation: 'disabled_until_verified_model_inference_is_deployed',
-      realOrdersEnabled: false,
     };
     await recordSystemRun({ runId, startedAt, finishedAt, status: 'success', details });
     return { status: 'success', ...details };
@@ -37,6 +75,8 @@ export default async function gramResearchTask() {
         symbol: 'GRAMUSDT',
         interval: '15m',
         error: String(error?.message ?? error),
+        inferenceMode: 'observation_only',
+        forecastCreation: 'disabled',
         realOrdersEnabled: false,
       },
     });
