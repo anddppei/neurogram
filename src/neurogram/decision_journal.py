@@ -132,6 +132,8 @@ def append_decision(
 
 def verify_journal(db_path: str | Path) -> dict[str, Any]:
     """Verify event hashes, input snapshot hashes, and the complete previous-hash chain."""
+    if not Path(db_path).is_file():
+        return {"valid": False, "checked": 0, "reason": "journal_not_found"}
     connection = _connect(db_path)
     try:
         rows = connection.execute(
