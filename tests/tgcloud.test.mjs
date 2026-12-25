@@ -92,6 +92,38 @@ test('PyTorch-compatible GRU kernel follows reset-update-new gate semantics', ()
   assert.ok(Math.abs(probabilityUp([[0]], weights) - (1 / (1 + Math.exp(-expectedHidden)))) < 1e-12);
 });
 
+test('GRU kernel matches a PyTorch GRU plus linear-head golden fixture', () => {
+  const sequence = [
+    [0.2, -0.1, 0.4],
+    [0.0, 0.3, -0.2],
+    [-0.15, 0.25, 0.1],
+    [0.4, -0.05, 0.2],
+  ];
+  const weights = {
+    hiddenSize: 2,
+    weight_ih_l0: [
+      0.10, -0.20, 0.05, -0.15, 0.08, 0.12,
+      0.03, 0.07, -0.11, 0.09, -0.04, 0.02,
+      -0.06, 0.13, 0.04, 0.02, -0.08, 0.16,
+    ],
+    weight_hh_l0: [
+      0.04, -0.03, -0.02, 0.06,
+      0.05, 0.01, -0.07, 0.03,
+      0.08, -0.05, 0.02, 0.09,
+    ],
+    bias_ih_l0: [0.01, -0.02, 0.03, 0.01, -0.01, 0.02],
+    bias_hh_l0: [-0.01, 0.02, 0.01, -0.02, 0.02, -0.01],
+    head_weight: [0.30, -0.20, -0.10, 0.25],
+    head_bias: [0.015, -0.025],
+  };
+  const output = gruForward(sequence, weights);
+  assert.ok(Math.abs(output.hidden[0] - 0.003930393606424332) < 1e-6);
+  assert.ok(Math.abs(output.hidden[1] - 0.03201926499605179) < 1e-6);
+  assert.ok(Math.abs(output.logits[0] - 0.00977526418864727) < 1e-6);
+  assert.ok(Math.abs(output.logits[1] - (-0.017388224601745605)) < 1e-6);
+  assert.ok(Math.abs(probabilityUp(sequence, weights) - 0.4932095408439636) < 1e-6);
+});
+
 test('GRU kernel rejects malformed tensor shapes and non-finite inputs', () => {
   const weights = {
     hiddenSize: 1,
