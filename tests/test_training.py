@@ -260,3 +260,43 @@ def test_feature_variant_columns_skip_unavailable_context_groups():
     variants = _feature_variant_columns(["return_1", "math_log_return_1"])
     assert set(variants) == {"base_15m", "full_context"}
     assert variants["base_15m"] == ["return_1", "math_log_return_1"]
+
+
+
+def test_model_complexity_comparison_uses_only_base_features_and_fixed_folds():
+    from neurogram.training import _run_model_complexity_comparison
+
+    rng = np.random.default_rng(19)
+    rows = 260
+    features = pd.DataFrame({
+        "return_1": rng.normal(size=rows),
+        "math_volatility": rng.normal(size=rows),
+        "mtf_1H_return_1": rng.normal(size=rows),
+    })
+    y = rng.integers(0, 2, size=rows).astype(float)
+    y[::9] = np.nan
+    closes = 100 * np.cumprod(1 + rng.normal(0, 0.002, size=rows))
+    cfg = {
+        "training": {
+            "hidden_size": 8, "model_dropout": 0.2, "weight_decay": 0.01,
+            "logistic_c": 1.0, "walk_forward_splits": 2,
+            "walk_forward_min_train_fraction": 0.4, "seed": 13,
+            "batch_size": 32, "epochs": 2, "patience": 1,
+            "learning_rate": 0.001,
+        },
+        "evaluation": {"probability_threshold": 0.60},
+    }
+    result = _run_model_complexity_comparison(
+        features, y, closes, train_end=210, seq_len=12, horizon=2,
+        cfg=cfg, fee=0.0005, slippage=0.0002,
+    )
+    assert result["status"] == "completed"
+    assert result["features"] == "base_15m_only"
+    assert result["holdout_access"] is False
+    assert result["threshold"] == 0.60
+    assert set(result["variants"]) == {"reference_gru_64", "compact_gru_16"}
+    for variant in result["variants"].values():
+        assert variant["fold_count"] == 2
+        assert variant["feature_names"] == ["return_1", "math_volatility"]
+        assert all(fold["gru"]["paper_fixed_threshold"]["trades"] >= 0
+                   for fold in variant["folds"])
