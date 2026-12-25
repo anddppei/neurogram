@@ -62,8 +62,10 @@ def run_research(days: int = 190, data_dir: str = "data",
     market_data_root.mkdir(parents=True, exist_ok=False)
 
     try:
+        print(f"Research {run_id}: downloading {days} days of OKX GRAM-USDT-SWAP history", flush=True)
         timeframe_candles = download_multi_timeframe(days=days, source=source)
         candles = timeframe_candles["15m"]
+        print("Research: all timeframes downloaded; writing immutable market-data files", flush=True)
         if len(candles) < 1000:
             raise ValueError("Downloaded history has fewer than 1,000 closed candles")
         data_files = {}
@@ -76,8 +78,10 @@ def run_research(days: int = 190, data_dir: str = "data",
                 "candle_count": int(len(frame)),
             }
         candles_path = market_data_root / "15m.csv"
+        print(f"Research: starting model training on {len(candles)} closed 15m candles", flush=True)
         result = train_experiment(str(candles_path), config_path, str(root),
                                   multi_timeframe_candles=timeframe_candles)
+        print("Research: model training and evaluation completed; writing reports", flush=True)
         history_coverage = _history_coverage(candles, days)
         result["history_coverage"] = history_coverage
         result["data_source"] = source
@@ -119,6 +123,7 @@ def run_research(days: int = 190, data_dir: str = "data",
         (root / "run_manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"
         )
+        print(f"Research {run_id}: completed; Champion remains inactive", flush=True)
         return manifest
     except Exception:
         (root / "FAILED").write_text("Research run failed; inspect workflow logs.\n",
