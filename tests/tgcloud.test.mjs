@@ -247,9 +247,9 @@ test('compact candidate inference is research-only and cannot enable forecasts o
 test('base_15m feature builder matches an actual OKX GRAMUSDT candle reference', () => {
   const encoded = readFileSync(new URL('./fixtures/real-candle-parity-2026-12-25.json.gz.b64', import.meta.url), 'utf8').trim();
   const fixture = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
-  const candles = fixture.candles_milli_price.map(([open, high, low, close, volume]) => ({
-    open: open / 1000, high: high / 1000, low: low / 1000,
-    close: close / 1000, volume,
+  const candles = fixture.candles_micro_price.map(([open, high, low, close, volume]) => ({
+    open: open / 1_000_000, high: high / 1_000_000, low: low / 1_000_000,
+    close: close / 1_000_000, volume,
   }));
   const rows = buildBase15mFeatures(candles, baseFeatureNames);
   assert.ok(rows.length >= 64, 'real-candle history must yield a full model sequence');
