@@ -634,8 +634,10 @@ def _export_compact_candidate(
     output_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = output_dir / "compact_gru16_candidate.json"
     artifact_path.write_text(json.dumps(candidate, indent=2), encoding="utf-8")
+    artifact_digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
     return {
         "status": "exported_candidate_not_activated",
+        "artifact_sha256": artifact_digest,
         "artifact": artifact_path.name,
         "feature_count": len(base_columns),
         "feature_names": base_columns,
