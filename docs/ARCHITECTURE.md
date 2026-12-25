@@ -1,31 +1,36 @@
 # Архитектура НЕЙРОГРАМ
 
-## Поток данных
+## Исследовательский и paper-поток
 
-OKX public GRAM-USDT-SWAP candles → validation/deduplication → causal features → chronological dataset → GRU classifier → validation → untouched test → paper simulation → experiment registry → Telegram Mini App.
+OKX public `GRAM-USDT-SWAP` candles → проверка подтверждённого закрытия → SHA-256 и неизменяемый журнал свечей → (после отдельного parity-tested model export) прогноз GRAMUSDT 15m → append-only shadow events → расчёт метрик → Telegram Mini App.
 
 ## Разделение компонентов
 
-- Python research core отвечает за историю, признаки, обучение и воспроизводимую оценку.
-- TGCloud handlers предоставляют интерфейс Telegram и HTTP API.
-- TGCloud scheduled tasks запускают сбор/обновление данных и исследовательские задачи.
-- Mini App показывает только серверное состояние; торговых ключей в клиенте нет.
+- Python research core отвечает за исторические данные, признаки, обучение и воспроизводимую оценку.
+- `tgcloud/schema.js` объявляет SQLite-таблицы свечей, прогнозов, событий и запусков.
+- `tgcloud/lib/okx.js` получает только закрытые OKX 15m свечи и сохраняет исходный payload с SHA-256.
+- `tgcloud/lib/shadowStore.js` обеспечивает идемпотентную запись свечей и append-only settlement events.
+- `tgcloud/tasks/gramResearch.js` запускается по расписанию каждые 15 минут UTC, записывает новые свечи и проверяет созревшие shadow-прогнозы.
+- `tgcloud/endpoints/` отдаёт состояние и агрегированные метрики Mini App через встроенную проверку Telegram init data.
+- `tgcloud/handlers/message.js` обрабатывает команды бота.
+- `miniapp/` показывает только данные серверных endpoints; клиент не принимает торговые решения.
+
+## Текущая граница готовности
+
+Сбор и постоянное хранение закрытых свечей реализованы в TGCloud runtime. Settlement уже записанных прогнозов реализован, но новые прогнозы пока не создаются: PyTorch `model.pt` нельзя загрузить напрямую в JavaScript isolate. До экспорта модели и parity-тестов поле `forecastGeneration` остаётся disabled. В текущем этапе нет заявлений о paper-forward результатах или работающем Champion.
 
 ## Контракт безопасности
 
-- Везде фиксирован символ GRAMUSDT; запросы с иным символом должны завершаться ошибкой.
-- Никаких приватных Binance endpoints.
-- В первой версии нет функции создания/отмены ордеров.
-- Telegram initData нужно валидировать на сервере до добавления пользовательских действий.
-- Секреты хранятся только в TGCloud environment variables, не в Git.
-- Перед включением scheduled tasks проверить защиту от параллельных запусков и идемпотентность.
+- Везде фиксирован символ GRAMUSDT и интервал 15m.
+- Только публичные OKX endpoints; никаких приватных торговых endpoints и ключей.
+- Paper-only: код не отправляет ордера.
+- Mini App endpoints вызываются только через Telegram Serverless API с проверенным init data.
+- Свечи хранятся по детерминированному ID; изменение ранее записанного source hash останавливает цикл.
+- Settlement event имеет детерминированный ID и записывается до обновления projection-статуса прогноза.
+- Никакой автоматической активации Champion; новый кандидат требует независимой проспективной оценки.
 
 ## TGCloud deployment
 
-После подключения репозитория в TGCloud сопоставить:
-- `miniapp/` с размещением Telegram Mini App;
-- `tgcloud/handlers/status.js` с HTTP endpoint статуса;
-- `tgcloud/handlers/telegram.js` с Telegram webhook;
-- `tgcloud/tasks/gramResearch.js` с расписанием исследовательской задачи.
+`tgcloud.jsonc` задаёт static source `miniapp/` и расписание `gramResearch` каждые 15 минут UTC. Код и расписание публикуются через `npx tgcloud push`; схема базы применяется отдельной командой `npx tgcloud migrate --safe`.
 
-Это стартовые адаптеры. Точный формат экспорта, маршрутизации, хранилища и расписаний должен соответствовать активной версии TGCloud в аккаунте.
+GitHub Actions workflow `.github/workflows/deploy-tgcloud.yml` подготовлен для автоматического деплоя после добавления repository secret `TGCLOUD_TOKEN`. До настройки секрета workflow безопасно пропускает деплой. Само наличие файлов в GitHub не означает, что код уже развёрнут в Telegram Serverless.
