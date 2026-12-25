@@ -42,6 +42,7 @@
         : '—';
       const inferenceLabels = {
         observation_active: 'Активен',
+        observation_stale: 'Устарело · требуется проверка цикла',
         data_collection_active: 'Ожидает первого наблюдения',
         cycle_failed: 'Нет нового результата · ошибка цикла',
         awaiting_first_successful_cycle: 'Ожидание запуска',
