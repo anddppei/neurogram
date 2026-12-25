@@ -229,3 +229,34 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
         assert ablation["method"] == "fold_local_zero_at_training_mean_inference_ablation"
         assert set(ablation["groups"]) == {"1H", "4H"}
         assert ablation["groups"]["1H"]["feature_count"] == 2
+
+
+def test_feature_variant_columns_are_pre_registered_and_exclude_news_from_base():
+    from neurogram.training import _feature_variant_columns
+
+    names = [
+        "return_1", "math_realized_vol_16", "news_sentiment_4h",
+        "technical_score", "fusion_score", "mtf_1m_return_1",
+        "mtf_5m_rsi_6", "mtf_1H_return_1", "mtf_4H_rsi_6",
+        "mtf_1D_return_1", "mtf_1W_return_1",
+    ]
+    variants = _feature_variant_columns(names)
+    assert variants["base_15m"] == ["return_1", "math_realized_vol_16"]
+    assert variants["fast_context"] == [
+        "return_1", "math_realized_vol_16", "mtf_1m_return_1", "mtf_5m_rsi_6"
+    ]
+    assert variants["intraday_context"] == [
+        "return_1", "math_realized_vol_16", "mtf_1H_return_1", "mtf_4H_rsi_6"
+    ]
+    assert variants["slow_context"] == [
+        "return_1", "math_realized_vol_16", "mtf_1D_return_1", "mtf_1W_return_1"
+    ]
+    assert variants["full_context"] == names
+
+
+def test_feature_variant_columns_skip_unavailable_context_groups():
+    from neurogram.training import _feature_variant_columns
+
+    variants = _feature_variant_columns(["return_1", "math_log_return_1"])
+    assert set(variants) == {"base_15m", "full_context"}
+    assert variants["base_15m"] == ["return_1", "math_log_return_1"]
