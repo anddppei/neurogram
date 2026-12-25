@@ -87,3 +87,8 @@ def test_journal_rejects_non_paper_execution_flag(tmp_path):
     connection.commit()
     connection.close()
     assert verify_journal(path)["valid"] is False
+
+
+def test_verification_rejects_missing_journal(tmp_path):
+    result = verify_journal(tmp_path / "missing.sqlite3")
+    assert result == {"valid": False, "checked": 0, "reason": "journal_not_found"}
