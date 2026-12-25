@@ -40,7 +40,19 @@
       $('probability').textContent = status.lastInference
         ? percent(status.lastInference.probabilityUp)
         : '—';
-      $('health').textContent = status.status || 'Неизвестно';
+      const statusLabels = {
+        observation_active: 'Наблюдение активно',
+        data_collection_active: 'Сбор данных · запуск модели ожидается',
+        cycle_failed: 'Ошибка последнего цикла',
+        awaiting_first_successful_cycle: 'Ожидание первого цикла',
+      };
+      const collectionLabels = {
+        data_collection_active: 'Активен',
+        collection_cycle_failed: 'Ошибка цикла',
+        awaiting_first_successful_cycle: 'Ожидание',
+      };
+      $('health').textContent = statusLabels[status.status] || 'Неизвестно';
+      $('collection').textContent = collectionLabels[status.collectionStatus] || 'Неизвестно';
       $('candles').textContent = String(status.candleCount ?? 0);
       $('forecasts').textContent = String(metrics.settledForecasts ?? 0);
       $('profit-factor').textContent = ratio(metrics.netProfitFactor);
@@ -48,6 +60,7 @@
       $('message').textContent = status.message || 'Состояние обновлено.';
     } catch (error) {
       $('health').textContent = 'API недоступен';
+      $('collection').textContent = 'Нет данных';
       $('message').textContent = `Не удалось получить состояние: ${error.message}`;
     }
   }
