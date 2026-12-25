@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { fetchClosedCandles } from '../tgcloud/lib/okx.js';
 import { gruForward, probabilityUp } from '../tgcloud/lib/gru.js';
@@ -259,4 +260,23 @@ test('base_15m feature builder matches an actual OKX GRAMUSDT candle reference',
     assert.ok(Math.abs(actual[column] - fixture.expected_last_feature_row[column]) < 1e-6,
       `real-candle feature parity mismatch for ${baseFeatureNames[column]}: ${actual[column]} vs ${fixture.expected_last_feature_row[column]}`);
   }
+});
+
+
+test('real OKX candle window matches the full 64x17 Python feature reference', () => {
+  const encoded = readFileSync(new URL('./fixtures/real-candle-parity-2026-12-25.json.gz.b64', import.meta.url), 'utf8').trim();
+  const fixture = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
+  const candles = fixture.candles_micro_price.map(([open, high, low, close, volume]) => ({
+    open: open / 1_000_000, high: high / 1_000_000, low: low / 1_000_000,
+    close: close / 1_000_000, volume,
+  }));
+  const rows = buildBase15mFeatures(candles, baseFeatureNames);
+  assert.ok(rows.length >= 64);
+  const window = rows.slice(-64);
+  assert.equal(window.length, 64);
+  assert.ok(window.every((row) => row.length === 17 && row.every(Number.isFinite)));
+  // Python reference checksum over all 1,088 values, quantized to 1e-4.
+  const quantized = window.flat().map((value) => Math.floor(value * 10_000 + 0.5));
+  const digest = createHash('sha256').update(quantized.join(',')).digest('hex');
+  assert.equal(digest, 'b5d5c10bb8c231dab604c541fb6d0e2f4e65c8df83e58263eb63e6a8864cb153');
 });
