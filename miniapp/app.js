@@ -6,12 +6,11 @@
 
   function callEndpoint(name) {
     return new Promise((resolve, reject) => {
-      const call = tg?.Serverless?.call;
-      if (typeof call !== 'function') {
+      if (typeof tg?.Serverless?.call !== 'function') {
         reject(new Error('Telegram Serverless API недоступен'));
         return;
       }
-      call(name, {}, (error, result) => {
+      tg.Serverless.call(name, {}, (error, result) => {
         if (error) reject(new Error(error.message || 'Ошибка TGCloud endpoint'));
         else resolve(result);
       });
