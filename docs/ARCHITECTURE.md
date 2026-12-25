@@ -2,7 +2,7 @@
 
 ## Поток данных
 
-Binance public Futures klines → validation/deduplication → causal features → chronological dataset → GRU classifier → validation → untouched test → paper simulation → experiment registry → Telegram Mini App.
+OKX public GRAM-USDT-SWAP candles → validation/deduplication → causal features → chronological dataset → GRU classifier → validation → untouched test → paper simulation → experiment registry → Telegram Mini App.
 
 ## Разделение компонентов
 
