@@ -2,7 +2,7 @@
 
 ## Status
 
-Planned research protocol. This document does not claim that any variant has been trained or validated. The historical holdout is retired and must remain untouched.
+Implemented in `src/neurogram/training.py`. The next GRAMUSDT research workflow will execute this comparison. Until that workflow completes, no variant results are claimed. The historical holdout is retired and must remain untouched.
 
 ## Question
 
@@ -12,13 +12,13 @@ The next experiment must answer whether simpler, pre-defined feature sets genera
 
 ## Pre-registered variants
 
-Train each variant independently on the same chronological folds:
+The runner now trains each available variant independently on the same chronological folds. Variants with no corresponding timeframe columns are omitted and are not represented as measured evidence:
 
 1. `base_15m`: 15m technical and mathematical features only.
 2. `fast_context`: base plus 1m and 5m context.
 3. `intraday_context`: base plus 1H and 4H context.
 4. `slow_context`: base plus 1D and 1W context.
-5. `full_context`: all currently available feature groups.
+5. `full_context`: all currently available feature groups. This remains the legacy `walk_forward` report field for compatibility.
 
 News remains neutral/unavailable unless a point-in-time event dataset with provenance is explicitly supplied. Do not silently substitute synthetic news.
 
@@ -43,3 +43,9 @@ A feature group is considered useful only when its retrained variant improves re
 ## Promotion boundary
 
 This experiment is diagnostic only. It cannot consume the retired holdout, authorize a Champion, enable exchange execution, or establish profitability. Any promising variant must first pass the existing validation gates and then accumulate independent prospective paper-forward evidence. Real orders remain disabled.
+
+## Implementation details
+
+The research artifact now includes `feature_variant_comparison` with each variant's feature names, feature count, timeframe groups, fold-local scaler metadata, best epoch, train/validation losses, generalization gap, classification metrics, and fixed-threshold paper metrics for both GRU and logistic baseline. The `walk_forward` field continues to expose the full-context result for existing consumers.
+
+The base 15m variant deliberately excludes news and fused summary-score columns; it contains the underlying 15m technical and mathematical inputs. The full-context variant retains every currently constructed feature. Unavailable timeframe groups are omitted rather than silently treated as evidence. All variants use the configured fixed threshold and identical fold boundaries; the comparison does not select a winner or alter the production candidate gate.
