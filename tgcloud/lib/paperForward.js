@@ -28,7 +28,9 @@ export function evaluatePaperForwardObservations({
   const candleByClose = new Map(candles.map((candle) => [candle.closeTime, candle]));
   const groups = new Map();
 
-  for (const observation of observations) {
+  const orderedObservations = [...observations].sort((a, b) =>
+    Date.parse(a.candleCloseTime) - Date.parse(b.candleCloseTime));
+  for (const observation of orderedObservations) {
     if (observation.symbol !== SYMBOL || observation.interval !== INTERVAL) continue;
     const probability = finite(observation.probabilityUp, 'probabilityUp');
     const threshold = finite(observation.observationThreshold, 'observationThreshold');
