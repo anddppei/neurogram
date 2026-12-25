@@ -8,7 +8,7 @@ The kernel is not imported by the scheduled task, status endpoint, Mini App, or 
 
 The research pipeline now writes a separate `compact_gru16_candidate.json` after at least two compact-GRU walk-forward folds complete. It uses the median fold best-epoch count, refits on base_15m labels ending before the retired holdout, and fits its scaler only on pre-holdout feature rows. The export records the source data hash, feature order, class weights, scaler, model tensors, cutoff, and safety flags. It is an offline research artifact only.
 
-A JavaScript `tgcloud/lib/features.js` implementation now builds the ordered base_15m technical and mathematical features, and `tgcloud/lib/candidate.js` provides a research-only inference wrapper with inverse-class-weight probability correction. Neither module is connected to scheduled collection, forecast storage, or the Mini App. A deterministic Python-generated golden fixture now checks all 17 base_15m feature values for the last three rows of a 120-candle synthetic series at 1e-9 tolerance. Actual exported-tensor forward-pass parity was also checked on the 2026-12-25 compact GRU-16 artifact: JavaScript vs PyTorch maximum absolute differences were approximately 3.99e-8 for hidden states and 3.81e-8 for logits. Full candle-to-probability parity on real historical candle windows remains outstanding.
+A JavaScript `tgcloud/lib/features.js` implementation now builds the ordered base_15m technical and mathematical features, and `tgcloud/lib/candidate.js` provides a research-only inference wrapper with inverse-class-weight probability correction. Neither module is connected to scheduled collection, forecast storage, or the Mini App. A deterministic Python-generated golden fixture checks all 17 base_15m feature values for the last three rows of a 120-candle synthetic series at 1e-9 tolerance. A separate real-market fixture now uses 464 actual OKX GRAMUSDT 15m candles and checks the final row of all 17 features against the Python reference at 1e-6 tolerance. The actual exported-tensor forward-pass parity was checked on the 2026-12-25 compact GRU-16 artifact: JavaScript vs PyTorch maximum absolute differences were approximately 3.99e-8 for hidden states and 3.81e-8 for logits on a deterministic normalized 64x17 sequence. Full 64-row real-candle feature-window parity and candle-to-corrected-probability end-to-end parity remain outstanding.
 
 ## Tensor export contract
 
@@ -28,10 +28,10 @@ PyTorch GRU gate order is reset, update, new. The new gate uses tanh(W_in x + b_
 
 1. [x] Train/refit the compact GRU-16 on base_15m only, using training plus validation history and never loading the retired historical holdout. The refit epoch count is fixed to the median best epoch from the pre-registered compact walk-forward folds; it is not optimized against prospective data.
 2. [x] Export the exact model tensors and scaler metadata from that dedicated model to `compact_gru16_candidate.json`. The legacy `model.pt` is not reused.
-3. [ ] Build a deterministic fixture containing actual GRAMUSDT 15m candle windows and the exact Python feature output for those windows. The current 120-candle feature fixture is synthetic, not actual market history.
+3. [~] Add a deterministic fixture with 464 actual OKX GRAMUSDT 15m candles and Python reference values for the final 17-feature row; JavaScript test passes at 1e-6 tolerance. Still required: store and compare all 64 feature rows used by the GRU window.
 4. [ ] Save PyTorch logits/probabilities for multiple actual candle windows, including flat, rising, falling, and high-volatility examples. Include boundary and non-finite-input rejection cases.
 5. [x] Add a deterministic two-unit, three-input, four-timestep PyTorch GRU + linear-head golden fixture. JavaScript checks hidden states, logits, and softmax probability_up with 1e-6 absolute tolerance. [x] Compare the actual exported compact candidate tensors on a deterministic 64x17 normalized input sequence: max hidden/logit differences were below 4e-8, inside the 1e-5 acceptance tolerance. [ ] Still required: reproducible end-to-end candle-to-probability parity across multiple real market windows.
-6. [x] Implement the JavaScript base_15m feature builder and an isolated candidate inference wrapper. [x] Add a deterministic 120-candle fixture with Python-generated golden values for the last three rows across all 17 base features, with 1e-9 absolute tolerance. [x] Reject missing OHLCV values. [ ] Still required: verify warm-up, RSI degenerate windows, and feature ordering against additional Python fixtures.
+6. [x] Implement the JavaScript base_15m feature builder and an isolated candidate inference wrapper. [x] Add a deterministic 120-candle synthetic fixture with Python-generated golden values for the last three rows across all 17 base features, with 1e-9 absolute tolerance. [x] Add a 464-candle real-OKX fixture and verify the final row across all 17 features at 1e-6 tolerance. [x] Reject missing OHLCV values. [ ] Still required: compare the full 64-row real-candle feature window, verify warm-up and RSI degenerate windows against additional Python fixtures, and confirm end-to-end candidate logits/probability.
 7. [ ] Only after parity, add a separately versioned candidate inference path that writes immutable paper forecasts. Keep forecast creation behind an explicit disabled-by-default gate until all parity tests pass.
 
 ## Safety and promotion
@@ -42,3 +42,9 @@ PyTorch GRU gate order is reset, update, new. The new gate uses tanh(W_in x + b_
 - No Champion promotion is authorized by parity.
 - Prospective paper-forward evidence is required after inference parity.
 - Exchange order execution remains disabled.
+
+## Verification record — 2026-12-25
+
+- GitHub Actions run `51745159899` for commit `5e1a4a1253fe063ef01ee528fe1d14323b925ade` completed successfully: both `python-tests` (pytest and Ruff) and `tgcloud-check` (TGCloud checks, Node tests, Mini App syntax) passed.
+- The real-market feature-row fixture is a test-only change; no TGCloud runtime deployment was needed.
+- Forecast creation remains disabled; real orders remain disabled. No Champion promotion is authorized.
