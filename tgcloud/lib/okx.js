@@ -1,0 +1,91 @@
+const OKX_CANDLES_URL = 'https://www.okx.com/api/v5/market/candles';
+const SYMBOL = 'GRAMUSDT';
+const INSTRUMENT = 'GRAM-USDT-SWAP';
+const INTERVAL = '15m';
+const INTERVAL_MS = 15 * 60 * 1000;
+
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function finitePositive(value, name) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`OKX returned invalid ${name}`);
+  }
+  return parsed;
+}
+
+export async function fetchClosedCandles({
+  fetchImpl,
+  nowMs = Date.now(),
+  limit = 100,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+  if (!Number.isInteger(limit) || limit < 5 || limit > 300) {
+    throw new RangeError('limit must be an integer between 5 and 300');
+  }
+
+  const url = new URL(OKX_CANDLES_URL);
+  url.searchParams.set('instId', INSTRUMENT);
+  url.searchParams.set('bar', INTERVAL);
+  url.searchParams.set('limit', String(limit));
+
+  const response = await fetchImpl(url.toString());
+  if (!response.ok) throw new Error(`OKX HTTP error: ${response.status}`);
+  const payload = await response.json();
+  if (payload?.code !== '0' || !Array.isArray(payload.data)) {
+    throw new Error(`OKX candle API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+  }
+
+  const byOpenTime = new Map();
+  for (const row of payload.data) {
+    if (!Array.isArray(row) || row.length < 9) {
+      throw new Error('Unexpected OKX candle schema');
+    }
+    const openTimeMs = Number(row[0]);
+    if (!Number.isSafeInteger(openTimeMs)) throw new Error('Invalid OKX candle timestamp');
+    const closeTimeMs = openTimeMs + INTERVAL_MS;
+    if (row[8] !== '1' || closeTimeMs > nowMs) continue;
+
+    const open = finitePositive(row[1], 'open');
+    const high = finitePositive(row[2], 'high');
+    const low = finitePositive(row[3], 'low');
+    const close = finitePositive(row[4], 'close');
+    const volume = Number(row[6]);
+    const quoteVolume = Number(row[7]);
+    if (![volume, quoteVolume].every((v) => Number.isFinite(v) && v >= 0)) {
+      throw new Error('OKX returned invalid candle volume');
+    }
+    if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) {
+      throw new Error('OKX returned inconsistent OHLC values');
+    }
+
+    const candle = {
+      candleId: `${SYMBOL}:${INTERVAL}:${openTimeMs}`,
+      symbol: SYMBOL,
+      interval: INTERVAL,
+      openTime: new Date(openTimeMs).toISOString(),
+      closeTime: new Date(closeTimeMs).toISOString(),
+      openTimeMs,
+      closeTimeMs,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      quoteVolume,
+      sourceHash: await sha256(row),
+      rawPayload: row,
+      confirm: true,
+    };
+    byOpenTime.set(openTimeMs, candle);
+  }
+
+  const candles = [...byOpenTime.values()].sort((a, b) => a.openTimeMs - b.openTimeMs);
+  if (!candles.length) throw new Error('OKX returned no fully closed GRAMUSDT 15m candles');
+  return candles;
+}
