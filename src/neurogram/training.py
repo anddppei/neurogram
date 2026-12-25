@@ -170,6 +170,74 @@ def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.n
     }
 
 
+
+def _feature_variant_columns(feature_names: list[str]) -> dict[str, list[str]]:
+    """Pre-register comparable 15m feature sets without using outcome data."""
+    mtf = {
+        interval: [name for name in feature_names if name.startswith(f"mtf_{interval}_")]
+        for interval in ("1m", "5m", "1H", "4H", "1D", "1W")
+    }
+    derived_or_news = (
+        "news_", "technical_score", "mathematical_score", "news_score",
+        "fusion_score", "fusion_agreement", "fusion_confidence",
+    )
+    base = [
+        name for name in feature_names
+        if not name.startswith("mtf_")
+        and not any(name.startswith(prefix) for prefix in derived_or_news)
+    ]
+    variants = {"base_15m": base}
+    groups = {
+        "fast_context": ("1m", "5m"),
+        "intraday_context": ("1H", "4H"),
+        "slow_context": ("1D", "1W"),
+    }
+    for variant, intervals in groups.items():
+        additions = [name for interval in intervals for name in mtf[interval]]
+        if additions:
+            variants[variant] = base + additions
+    variants["full_context"] = list(feature_names)
+    return variants
+
+
+def _run_feature_variant_comparison(
+    features: pd.DataFrame, y: np.ndarray, closes: np.ndarray,
+    train_end: int, seq_len: int, horizon: int, cfg: dict,
+    fee: float, slippage: float,
+) -> dict:
+    """Retrain fixed, pre-registered feature variants on identical folds."""
+    feature_names = list(features.columns)
+    variants = _feature_variant_columns(feature_names)
+    results = {}
+    for variant, columns in variants.items():
+        if not columns:
+            results[variant] = {"status": "skipped_no_features", "feature_count": 0}
+            continue
+        matrix = features.loc[:, columns].to_numpy(dtype=np.float32)
+        result = _run_walk_forward_research(
+            matrix, y, closes, train_end, seq_len, horizon, cfg,
+            fee, slippage, columns,
+        )
+        result["feature_count"] = len(columns)
+        result["feature_names"] = columns
+        result["timeframe_groups"] = (
+            ["1m", "5m"] if variant == "fast_context" else
+            ["1H", "4H"] if variant == "intraday_context" else
+            ["1D", "1W"] if variant == "slow_context" else
+            (["all_available"] if variant == "full_context" else [])
+        )
+        result["threshold"] = float(cfg["evaluation"]["probability_threshold"])
+        results[variant] = result
+    return {
+        "status": "completed" if results.get("full_context", {}).get("fold_count", 0) >= 2 else "incomplete",
+        "purpose": "pre_registered_feature_group_retraining_comparison",
+        "holdout_access": False,
+        "threshold_policy": "fixed_config_threshold_no_variant_or_fold_optimization",
+        "scaler_policy": "fit_separately_on_each_fold_training_era",
+        "variants": results,
+        "interpretation_policy": "Compare fold-by-fold after-cost paper metrics; do not select by accuracy or a single profitable fold.",
+    }
+
 def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndarray,
                                train_end: int, seq_len: int, horizon: int,
                                cfg: dict, fee: float, slippage: float,
@@ -432,10 +500,14 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     train_targets = eligible[(eligible >= seq_len - 1) & (eligible < train_end - horizon)]
     val_targets = eligible[(eligible >= train_end) & (eligible < val_end - horizon)]
     test_targets = eligible[(eligible >= val_end) & (eligible < n - horizon)]
-    walk_forward = _run_walk_forward_research(
-        x_raw, y, closes, train_end, seq_len, horizon, cfg,
+    feature_variant_comparison = _run_feature_variant_comparison(
+        features, y, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
-        float(cfg["evaluation"]["slippage_rate_per_side"]), list(features.columns),
+        float(cfg["evaluation"]["slippage_rate_per_side"]),
+    )
+    # Keep the legacy walk_forward field stable for existing report consumers.
+    walk_forward = feature_variant_comparison["variants"].get(
+        "full_context", {"status": "missing_full_context", "fold_count": 0, "folds": []}
     )
     # Trading decisions must be simulated on every bar, not only bars whose future
     # return later produced a non-neutral training label. Keep each horizon inside
@@ -577,6 +649,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "horizon_bars": horizon, "threshold": selected_threshold,
         "threshold_selection": threshold_selection,
         "walk_forward": walk_forward,
+        "feature_variant_comparison": feature_variant_comparison,
         "candidate_gate": candidate_gate,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
         "sample_counts": {"train_labeled": len(train_targets),
