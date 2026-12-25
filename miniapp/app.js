@@ -28,9 +28,9 @@
         callEndpoint('getShadowMetrics'),
       ]);
       $('model').textContent = status.modelStatus === 'observation_active'
-        ? 'Наблюдение активно'
+        ? 'Подключена'
         : status.modelStatus === 'deployed_waiting_for_first_inference'
-          ? 'Подключена · ожидание'
+          ? 'Подключена · запуск ожидается'
           : 'Не подключена';
       $('trained').textContent = status.lastCycleAt
         ? new Date(status.lastCycleAt).toLocaleString()
@@ -40,18 +40,18 @@
       $('probability').textContent = status.lastInference
         ? percent(status.lastInference.probabilityUp)
         : '—';
-      const statusLabels = {
-        observation_active: 'Наблюдение активно',
-        data_collection_active: 'Сбор данных · запуск модели ожидается',
-        cycle_failed: 'Ошибка последнего цикла',
-        awaiting_first_successful_cycle: 'Ожидание первого цикла',
+      const inferenceLabels = {
+        observation_active: 'Активен',
+        data_collection_active: 'Ожидает первого наблюдения',
+        cycle_failed: 'Нет нового результата · ошибка цикла',
+        awaiting_first_successful_cycle: 'Ожидание запуска',
       };
       const collectionLabels = {
         data_collection_active: 'Активен',
         collection_cycle_failed: 'Ошибка цикла',
         awaiting_first_successful_cycle: 'Ожидание',
       };
-      $('health').textContent = statusLabels[status.status] || 'Неизвестно';
+      $('health').textContent = inferenceLabels[status.status] || 'Неизвестно';
       $('collection').textContent = collectionLabels[status.collectionStatus] || 'Неизвестно';
       $('candles').textContent = String(status.candleCount ?? 0);
       $('forecasts').textContent = String(metrics.settledForecasts ?? 0);
@@ -59,6 +59,7 @@
       $('net-return').textContent = percent(metrics.compoundedNetReturn);
       $('message').textContent = status.message || 'Состояние обновлено.';
     } catch (error) {
+      $('model').textContent = 'Нет данных';
       $('health').textContent = 'API недоступен';
       $('collection').textContent = 'Нет данных';
       $('message').textContent = `Не удалось получить состояние: ${error.message}`;
