@@ -113,6 +113,7 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
     cursor = None
     rows = []
     seen_cursors = set()
+    page_count = 0
 
     while True:
         params = {"instId": OKX_INSTRUMENT, "bar": interval, "limit": "100"}
@@ -127,6 +128,9 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
                 f"{payload.get('msg', 'unknown error')}"
             )
         page = payload.get("data") or []
+        page_count += 1
+        if page_count == 1 or page_count % 100 == 0:
+            print(f"OKX {interval}: fetched page {page_count}, closed candles collected={len(rows)}", flush=True)
         if not page:
             break
 
@@ -163,7 +167,9 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
             f"OKX returned no completed {OKX_INSTRUMENT} {interval} candles "
             "for the requested period"
         )
-    return _finalize_candles(pd.DataFrame(rows), start_ms, now_ms)
+    finalized = _finalize_candles(pd.DataFrame(rows), start_ms, now_ms)
+    print(f"OKX {interval}: complete pages={page_count}, closed candles={len(finalized)}", flush=True)
+    return finalized
 
 
 def download_klines(
