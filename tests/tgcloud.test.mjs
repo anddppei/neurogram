@@ -54,3 +54,20 @@ test('OKX parser rejects malformed responses and invalid OHLC', async () => {
     /inconsistent OHLC/,
   );
 });
+
+test('OKX parser rejects a stale latest confirmed candle', async () => {
+  const now = Date.parse('2026-12-25T08:00:00.000Z');
+  await assert.rejects(
+    fetchClosedCandles({
+      nowMs: now,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          code: '0',
+          data: [row(Date.parse('2026-12-25T07:00:00.000Z'), '1.25', '1')],
+        }),
+      }),
+    }),
+    /stale/,
+  );
+});
