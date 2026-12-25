@@ -73,7 +73,7 @@ def test_journal_detects_tampering(tmp_path):
 
 def test_journal_rejects_non_paper_execution_flag(tmp_path):
     path = tmp_path / "journal.sqlite3"
-    event = _append(path)
+    _append(path)
     connection = sqlite3.connect(path)
     payload = json.loads(connection.execute(
         "SELECT event_json FROM decision_events"
