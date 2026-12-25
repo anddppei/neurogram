@@ -31,7 +31,9 @@ test('OKX parser keeps only fully closed, confirmed GRAMUSDT 15m candles', async
 
 test('OKX parser rejects malformed responses and invalid OHLC', async () => {
   await assert.rejects(
-    fetchClosedCandles({ fetchImpl: async () => ({ ok: true, json: async () => ({ code: '500', data: [] }) }) }),
+    fetchClosedCandles({
+      fetchImpl: async () => ({ ok: true, json: async () => ({ code: '500', data: [] }) }),
+    }),
     /OKX candle API error/,
   );
   const now = Date.parse('2026-12-25T07:30:00.000Z');
@@ -40,10 +42,13 @@ test('OKX parser rejects malformed responses and invalid OHLC', async () => {
       nowMs: now,
       fetchImpl: async () => ({
         ok: true,
-        json: async () => ({ code: '0', data: [[
-          String(Date.parse('2026-12-25T07:00:00.000Z'),
-          '1.20', '1.10', '1.15', '1.18', '100', '90', '112.5', '1',
-        ]] }),
+        json: async () => ({
+          code: '0',
+          data: [[
+            String(Date.parse('2026-12-25T07:00:00.000Z')),
+            '1.20', '1.10', '1.15', '1.18', '100', '90', '112.5', '1',
+          ]],
+        }),
       }),
     }),
     /inconsistent OHLC/,
