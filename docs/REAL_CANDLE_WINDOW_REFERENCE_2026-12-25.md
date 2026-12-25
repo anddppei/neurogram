@@ -43,7 +43,7 @@ The rising window produces a lower corrected upward probability than the falling
 
 ## Remaining gate
 
-The Python reference has since been compared locally against the repository's actual JavaScript `inferCompactCandidate` implementation, using the full chronological candle history and the exported candidate artifact. Across the four regimes, maximum absolute logit difference was 5.37e-8, raw-probability difference 1.44e-8, and corrected-probability difference 1.45e-8. This validates the candle-to-feature-to-GRU-to-corrected-probability path for these four selected windows at numerical parity. The full historical/model fixture is not committed as a CI artifact, so this remains a recorded local verification rather than a reproducible CI gate. Forecast creation remains disabled, Champion remains unassigned, and real orders remain disabled.
+The Python reference was compared locally against the repository's actual JavaScript `inferCompactCandidate` implementation, using the full chronological candle history and exported candidate artifact. Across the four regimes, maximum absolute logit difference was 5.37e-8, raw-probability difference 1.44e-8, and corrected-probability difference 1.45e-8. This four-regime comparison remains local verification, not a CI gate. Separately, CI now contains a compact actual-candidate reference fixture and an end-to-end test on one 464-candle real GRAMUSDT 15m window; logits, raw probability, and corrected probability match PyTorch within 1e-5. GitHub Actions run `51751062946` passed both Python tests/Ruff and TGCloud checks. Forecast creation remains disabled, Champion remains unassigned, and real orders remain disabled.
 
 
 ## Direction-class semantics audit
@@ -54,4 +54,12 @@ A source review checked the apparent rising/falling inversion before considering
 - The compact inference head returns logits in the same `[down, up]` order, and `tgcloud/lib/candidate.js` computes softmax probability from logit index 1 as `rawProbabilityUp`.
 - The inverse-class-weight prior correction uses class-weight index 0 for down and index 1 for up, matching the training label order.
 
-No class-order inversion was found in the reviewed label, export, and inference paths. Therefore, do not invert the model output or change the trading direction mapping to make these four examples look intuitive. The observed regime response remains a model-quality warning requiring broader, pre-registered diagnostics and prospective paper evidence. The separate end-to-end local comparison has since exercised the repository's JavaScript feature builder and `inferCompactCandidate` against PyTorch on four real windows (rising, falling, sideways, and high-volatility). Maximum absolute differences were 5.37e-8 for logits, 1.44e-8 for raw probability, and 1.45e-8 for corrected probability. This is local verification only; the full candidate/candle fixture is not yet a reproducible CI gate.
+No class-order inversion was found in the reviewed label, export, and inference paths. Therefore, do not invert the model output or change the trading direction mapping to make these four examples look intuitive. The observed regime response remains a model-quality warning requiring broader, pre-registered diagnostics and prospective paper evidence. The separate end-to-end local comparison has since exercised the repository's JavaScript feature builder and `inferCompactCandidate` against PyTorch on four real windows (rising, falling, sideways, and high-volatility). Maximum absolute differences were 5.37e-8 for logits, 1.44e-8 for raw probability, and 1.45e-8 for corrected probability. This four-regime comparison remains local verification only; a separate single-window actual-candidate reference is now covered by CI.
+
+
+## CI verification update — 2026-12-25
+
+- Run `51751062946` completed successfully: Python dependency installation, `pytest -q`, Ruff, TGCloud validation, TGCloud Node tests, and Mini App syntax all passed.
+- The CI test uses the committed actual compact-GRU-16 candidate reference and real 464-candle GRAMUSDT input to compare JavaScript inference against PyTorch. It checks logits, raw P(up), and corrected P(up) with 1e-5 tolerance.
+- The four-regime figures above remain a separate local diagnostic; they are not claimed as CI coverage or predictive-performance evidence.
+- Forecast generation and exchange orders remain disabled; no Champion promotion is authorized.
