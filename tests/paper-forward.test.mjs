@@ -48,7 +48,7 @@ test('paper-forward evaluator leaves missing future candles pending', () => {
   });
   assert.equal(result.models[0].pendingObservations, 1);
   assert.equal(result.models[0].directionalTrades, 0);
-  assert.equal(result.models[0].compoundedNetReturn, null);
+  assert.equal(result.models[0].netReturnSum, null);
 });
 
 test('paper-forward evaluator rejects invalid probability, threshold, and scope', () => {
