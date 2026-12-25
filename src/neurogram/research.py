@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from .config import load_config
 from .data import download_multi_timeframe
@@ -44,7 +45,7 @@ def _history_coverage(candles, requested_days: int) -> dict:
 def run_research(days: int = 190, data_dir: str = "data",
                  runs_dir: str = "artifacts/runs",
                  config_path: str = "configs/default.yaml",
-                 source: str = "okx") -> dict:
+                 source: str = "okx", seed: int | None = None) -> dict:
     """Download closed GRAMUSDT 15m candles and create an immutable run folder."""
     if source != "okx":
         raise ValueError("NEUROGRAM research is locked to the OKX GRAM-USDT-SWAP market")
@@ -53,6 +54,11 @@ def run_research(days: int = 190, data_dir: str = "data",
         raise ValueError("NEUROGRAM research is locked to GRAMUSDT 15m")
     if cfg["evaluation"]["paper_only"] is not True:
         raise ValueError("Research automation is paper-only")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)
+                             or seed < 0 or seed > 2_147_483_647):
+        raise ValueError("seed must be an integer between 0 and 2147483647")
+    if seed is not None:
+        cfg["training"]["seed"] = seed
 
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"gramusdt-15m-{source}-{stamp}"
@@ -62,6 +68,11 @@ def run_research(days: int = 190, data_dir: str = "data",
     market_data_root.mkdir(parents=True, exist_ok=False)
 
     try:
+        # Store the exact effective config so a seed-specific run is reproducible.
+        effective_config_path = root / "effective_config.yaml"
+        effective_config_path.write_text(
+            yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8"
+        )
         print(f"Research {run_id}: downloading {days} days of OKX GRAM-USDT-SWAP history", flush=True)
         timeframe_candles = download_multi_timeframe(days=days, source=source)
         candles = timeframe_candles["15m"]
@@ -79,8 +90,10 @@ def run_research(days: int = 190, data_dir: str = "data",
             }
         candles_path = market_data_root / "15m.csv"
         print(f"Research: starting model training on {len(candles)} closed 15m candles", flush=True)
-        result = train_experiment(str(candles_path), config_path, str(root),
-                                  multi_timeframe_candles=timeframe_candles)
+        result = train_experiment(
+            str(candles_path), str(effective_config_path), str(root),
+            multi_timeframe_candles=timeframe_candles,
+        )
         print("Research: model training and evaluation completed; writing reports", flush=True)
         history_coverage = _history_coverage(candles, days)
         result["history_coverage"] = history_coverage
@@ -94,7 +107,7 @@ def run_research(days: int = 190, data_dir: str = "data",
             "symbol": "GRAMUSDT",
             "interval": "15m",
             "data_source": source,
-            "source_instrument": "GRAM-USDT-SWAP" if source == "okx" else "GRAMUSDT",
+            "source_instrument": "GRAM-USDT-SWAP",
             "history_days_requested": days,
             "candle_count": len(candles),
             "data_sha256": data_files["15m"]["sha256"],
@@ -112,6 +125,8 @@ def run_research(days: int = 190, data_dir: str = "data",
                 "coverage": _history_coverage(frame, days),
             } for interval, frame in timeframe_candles.items()},
             "config_sha256": _sha256(Path(config_path)),
+            "effective_config_sha256": _sha256(effective_config_path),
+            "training_seed": int(cfg["training"]["seed"]),
             "git_sha": os.getenv("GITHUB_SHA"),
             "paper_only": True,
             "champion_activated": False,
@@ -119,6 +134,7 @@ def run_research(days: int = 190, data_dir: str = "data",
             "test": result["test"],
             "model_file": "model.pt",
             "report_file": "experiment.json",
+            "effective_config_file": "effective_config.yaml",
         }
         (root / "run_manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"
