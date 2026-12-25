@@ -55,3 +55,8 @@ The GitHub repository currently contains the code only. A successful GitHub CI r
 - CI run [51757304291](https://github.com/anddppei/neurogram/actions/runs/51757304291) passed Python and TGCloud suites, including full candidate inference parity against PyTorch on 100 contiguous real GRAMUSDT 15m candles (logits and both probability outputs, tolerance 1e-5).
 - The next engineering stage is a separately gated, inference-only TGCloud observation path. It must log model hash, candle timestamp, features/inference result and execution status without writing forecasts or placing orders until explicitly reviewed.
 - Current schedule remains candle ingestion and settlement only. Forecast creation is disabled; real orders are disabled; Champion is not activated.
+
+
+## Inference-only observation integration
+
+The next implementation is tracked in `docs/INFERENCE_ONLY_OBSERVATION.md`. It runs the pinned compact GRU-16 candidate on the latest closed GRAMUSDT 15m candle window and stores immutable inference observations. It does not create forecasts, positions, or orders. The candidate artifact is hash-verified before TGCloud deployment; the deployment must pass CI and a smoke cycle before prospective observation begins.
