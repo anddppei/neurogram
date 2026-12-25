@@ -55,6 +55,24 @@ export const shadowEvents = table('shadow_forecast_events', {
   byType: index('idx_shadow_events_type').on(t.eventType),
 }));
 
+export const inferenceObservations = table('inference_observations', {
+  observationId: text('observation_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  interval: text('interval').notNull(),
+  modelSha256: text('model_sha256').notNull(),
+  candleId: text('candle_id').notNull(),
+  candleCloseTime: text('candle_close_time').notNull(),
+  candleHash: text('candle_hash').notNull(),
+  logits: json('logits').notNull(),
+  rawProbabilityUp: real('raw_probability_up').notNull(),
+  probabilityUp: real('probability_up').notNull(),
+  observationThreshold: real('observation_threshold').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byCandle: index('idx_inference_observations_candle').on(t.candleCloseTime),
+  byModel: index('idx_inference_observations_model').on(t.modelSha256),
+}));
+
 export const systemRuns = table('system_runs', {
   runId: text('run_id').primaryKey(),
   startedAt: integer('started_at', { mode: 'timestamp' }).notNull(),
