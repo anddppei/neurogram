@@ -563,7 +563,15 @@ def _export_compact_candidate(
     def tensor_values(name: str) -> list[float]:
         return state[name].detach().cpu().to(torch.float64).numpy().reshape(-1).tolist()
 
-    source_digest = hashlib.sha256(Path(candles_path).read_bytes()).hexdigest()
+    source_hasher = hashlib.sha256()
+    source_hasher.update(json.dumps({
+        "feature_names": base_columns,
+        "times": times[:val_end].tolist(),
+        "target_indices": targets.tolist(),
+    }, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    source_hasher.update(np.ascontiguousarray(x_raw[:val_end]).tobytes())
+    source_hasher.update(np.ascontiguousarray(y[targets]).tobytes())
+    source_digest = source_hasher.hexdigest()
     candidate = {
         "format": "neurogram.compact-gru16.v1",
         "symbol": "GRAMUSDT",
@@ -609,6 +617,7 @@ def _export_compact_candidate(
             "seed": int(cfg["training"]["seed"]) + 1600,
         },
         "source_data_sha256": source_digest,
+        "source_data_scope": "pre_holdout_feature_rows_and_eligible_labels_only",
         "code_sha": __import__("os").environ.get("GITHUB_SHA"),
         "weights": {
             "weight_ih_l0": tensor_values("gru.weight_ih_l0"),
