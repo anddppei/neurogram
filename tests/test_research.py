@@ -2,6 +2,7 @@ import json
 import os
 
 import pandas as pd
+import pytest
 
 from neurogram import research
 
@@ -61,3 +62,36 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
     assert saved["git_sha"] == os.getenv("GITHUB_SHA")
     assert (run_dir / "model.pt").exists()
     assert not list((tmp_path / "data").glob("*.csv"))
+
+
+def test_dataset_snapshot_round_trip_and_hash_validation(monkeypatch, tmp_path):
+    from neurogram.data import ALLOWED_INTERVALS
+
+    base = pd.DataFrame({
+        "open_time": pd.date_range("2026-01-01", periods=1000, freq="15min", tz="UTC"),
+        "open": [1.0] * 1000, "high": [1.1] * 1000, "low": [0.9] * 1000,
+        "close": [1.0] * 1000, "volume": [10.0] * 1000,
+    })
+    frames = {interval: base.copy() for interval in ALLOWED_INTERVALS}
+    monkeypatch.setattr(research, "download_multi_timeframe", lambda **_kwargs: frames)
+    snapshot_dir = tmp_path / "snapshot"
+    manifest = research.create_dataset_snapshot(days=190, dataset_dir=str(snapshot_dir))
+    loaded_manifest, loaded = research._load_dataset_snapshot(str(snapshot_dir), "okx")
+    assert loaded_manifest["snapshot_sha256"] == manifest["snapshot_sha256"]
+    assert set(loaded) == set(ALLOWED_INTERVALS)
+    assert all(len(frame) == 1000 for frame in loaded.values())
+    with (snapshot_dir / "15m.csv").open("a", encoding="utf-8") as handle:
+        handle.write("tampered\\n")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        research._load_dataset_snapshot(str(snapshot_dir), "okx")
+
+
+def test_dataset_snapshot_rejects_missing_timeframe(monkeypatch, tmp_path):
+    frame = pd.DataFrame({
+        "open_time": pd.date_range("2026-01-01", periods=1000, freq="15min", tz="UTC"),
+        "open": [1.0] * 1000, "high": [1.1] * 1000, "low": [0.9] * 1000,
+        "close": [1.0] * 1000, "volume": [10.0] * 1000,
+    })
+    monkeypatch.setattr(research, "download_multi_timeframe", lambda **_kwargs: {"15m": frame})
+    with pytest.raises(ValueError, match="all seven"):
+        research.create_dataset_snapshot(days=190, dataset_dir=str(tmp_path / "bad"))
