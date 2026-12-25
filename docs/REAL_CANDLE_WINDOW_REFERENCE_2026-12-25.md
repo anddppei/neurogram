@@ -1,0 +1,46 @@
+# Real GRAMUSDT window reference — 2026-12-25
+
+## Purpose and safety
+
+This note records deterministic Python-side reference outputs for four actual 15m market windows from the archived research artifact. It is an inference diagnostic only: it does not estimate strategy profitability, validate the 0.60 observation threshold, reopen the retired historical holdout, authorize forecast creation, or promote a Champion.
+
+- Instrument: OKX `GRAM-USDT-SWAP` (project symbol `GRAMUSDT`).
+- Interval: 15m.
+- Source research run: `51731930228`.
+- Data cutoff: 2026-12-25 05:30 UTC.
+- Candidate SHA-256: `87cad137422db00783971ab9bb5fdb9df80a2ca0113a0bdfd895572ae2e8c067`.
+- Candidate training cutoff: 2026-12-04 14:00 UTC.
+- Candidate: compact GRU-16, 64-step sequence, 17 ordered `base_15m` features.
+- All selected inference windows end strictly after the candidate training cutoff. No labels or post-window outcomes were used to select or tune model parameters.
+
+## Reference methodology
+
+The Python reference rebuilt the exact 17 exported features using the repository's causal definitions: percentage returns, EMA gaps, RSI-14, ATR percentage, 20-bar sample volatility, volume change, log return, 16-bar population realized volatility, 20-bar return and volume z-scores, efficiency ratio, range position, and volatility-adjusted momentum. It used the full available chronological candle history for EMA warm-up, forward-filled feature rows as the training pipeline does, applied the exported scaler, cast the model input to float32, then ran the exact exported GRU and linear-head tensors in PyTorch evaluation mode.
+
+The class-weight correction was applied as recorded in the candidate:
+`p_up = (q_up / w_up) / ((q_down / w_down) + (q_up / w_up))`.
+
+Regime windows were chosen descriptively from post-cutoff candle data only:
+- rising: strongest positive 64-bar close return;
+- falling: strongest negative 64-bar close return;
+- sideways: smallest absolute 64-bar close return;
+- high volatility: highest 64-bar return standard deviation among windows separated from the rising and falling selections.
+
+These labels describe the observed windows; they are not training labels.
+
+## Python reference outputs
+
+| Regime | Window end (UTC) | 64-bar close return | 64-bar return volatility | Logit down | Logit up | Raw P(up) | Corrected P(up) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Rising | 2026-12-05 17:45 | +13.6196% | 1.1292% | 0.564786 | 0.353344 | 0.447336 | 0.435325 |
+| Falling | 2026-12-04 23:00 | -20.5256% | 1.4068% | -0.194561 | 0.269957 | 0.614086 | 0.602479 |
+| Sideways | 2026-12-13 20:45 | 0.0000% | 0.2272% | -0.507861 | -0.539302 | 0.492140 | 0.479972 |
+| High volatility | 2026-12-06 14:15 | +2.8113% | 0.5716% | -0.019826 | 0.037539 | 0.514337 | 0.502163 |
+
+## Interpretation limits
+
+The rising window produces a lower corrected upward probability than the falling window. This is a useful diagnostic observation, not evidence that the model has predictive skill or that the signal should be inverted. Four selected windows are not a statistically valid performance sample, and these outputs must not be used to adjust thresholds or model weights.
+
+## Remaining gate
+
+This is a Python-side reference only. The repository still needs a committed deterministic actual-candle fixture and an automated JavaScript-vs-Python comparison covering all 17 features, normalized 64-step sequences, logits, raw probabilities, and corrected probabilities. In particular, the JavaScript feature builder has not yet been verified against these four real windows. Forecast creation remains disabled, Champion remains unassigned, and real orders remain disabled.
