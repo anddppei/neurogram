@@ -121,6 +121,7 @@ export function buildBase15mFeatures(candles, featureNames) {
   const emaGap = (average) => close.map((value, i) => (
     isFiniteNumber(average[i]) && average[i] !== 0 ? value / average[i] - 1 : null
   ));
+  const emaGap9 = emaGap(ema9), emaGap21 = emaGap(ema21), emaGap50 = emaGap(ema50);
 
   const delta = close.map((value, i) => i === 0 ? null : value - close[i - 1]);
   const gains = delta.map((value) => isFiniteNumber(value) ? Math.max(value, 0) : null);
@@ -177,9 +178,9 @@ export function buildBase15mFeatures(candles, featureNames) {
     return_1: returns1[i],
     return_4: returns4[i],
     return_16: returns16[i],
-    ema_gap_9: emaGap(ema9)[i],
-    ema_gap_21: emaGap(ema21)[i],
-    ema_gap_50: emaGap(ema50)[i],
+    ema_gap_9: emaGap9[i],
+    ema_gap_21: emaGap21[i],
+    ema_gap_50: emaGap50[i],
     rsi_14: rsi[i],
     atr_pct_14: atr[i],
     volatility_20: volatility20[i],
