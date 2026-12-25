@@ -49,4 +49,9 @@ PyTorch GRU gate order is reset, update, new. The new gate uses tanh(W_in x + b_
 - The real-market feature-row fixture is a test-only change; no TGCloud runtime deployment was needed.
 - Forecast creation remains disabled; real orders remain disabled. No Champion promotion is authorized.
 
+
+- GitHub Actions run `51746827406` for commit `908b54bf9eef63243d7ac4ffdeadc09194977b32` completed successfully: both `python-tests` (pytest and Ruff) and `tgcloud-check` (TGCloud checks, Node tests, Mini App syntax) passed.
+- Exploratory local cross-runtime check on the actual rising-market GRAMUSDT window ending 2026-12-05 17:45 UTC: the exported compact-GRU-16 tensors were evaluated with the JavaScript GRU equations using the Python-reference 64x17 feature sequence. JavaScript logits were [0.5647857726, 0.3533441731] versus PyTorch [0.5647857189, 0.3533441424]; raw P(up) differed by 1.44e-9 and corrected P(up) by 1.43e-9. This confirms the actual candidate tensor math on one real window, but it does not yet test the repository's JavaScript candle-to-feature path in the same end-to-end assertion, is not a committed CI fixture, and is not evidence of predictive performance.
+- Next parity gate: run `inferCompactCandidate` from the repository against multiple real candle windows (not precomputed Python features), compare logits and corrected probabilities with PyTorch, and commit reproducible fixtures. Forecast creation and real orders remain disabled.
+
 - The 64x17 real-candle window checksum was added in commit `d7c4468`; it compares all 1,088 Python/JavaScript feature values after 1e-4 quantization. This is a whole-window regression check, not yet full actual-candidate inference parity.
