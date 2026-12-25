@@ -11,6 +11,7 @@ def test_research_run_is_versioned_and_never_promotes(monkeypatch, tmp_path):
     config.write_text("test-config", encoding="utf-8")
     monkeypatch.setattr(research, "load_config", lambda _path: {
         "market": {"symbol": "GRAMUSDT", "interval": "15m"},
+        "training": {"seed": 42},
         "evaluation": {"paper_only": True},
     })
     candles = pd.DataFrame({
