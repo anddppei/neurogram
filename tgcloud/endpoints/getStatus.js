@@ -18,7 +18,11 @@ export default async function getStatus() {
     interval: '15m',
     mode: 'paper',
     realOrdersEnabled: false,
-    status: latestRun?.status === 'success' ? 'data_collection_active' : 'awaiting_first_successful_cycle',
+    status: latestRun?.status === 'success'
+      ? (latestInference ? 'observation_active' : 'data_collection_active')
+      : latestRun?.status === 'failed' ? 'cycle_failed' : 'awaiting_first_successful_cycle',
+    collectionStatus: latestRun?.status === 'success' ? 'data_collection_active'
+      : latestRun?.status === 'failed' ? 'collection_cycle_failed' : 'awaiting_first_successful_cycle',
     lastCycleAt: latestRun?.finishedAt?.toISOString?.() ?? null,
     latestClosedCandle: latestRun?.details?.latestClosedCandle ?? null,
     candleCount,
@@ -38,8 +42,12 @@ export default async function getStatus() {
     lastSignal: latestForecast
       ? { direction: latestForecast.direction, probabilityUp: latestForecast.probabilityUp, createdAt: latestForecast.createdAt.toISOString() }
       : null,
-    message: latestRun?.status === 'success'
-      ? 'Сбор закрытых свечей OKX и наблюдение за моделью выполняются без создания прогнозов и ордеров.'
-      : 'Ожидается первый успешный цикл сбора данных OKX.',
+    message: latestRun?.status === 'success' && latestInference
+      ? 'Сбор закрытых свечей OKX работает. Модель выполняет инференс и сохраняет наблюдения; прогнозы и ордера отключены.'
+      : latestRun?.status === 'success'
+        ? 'Сбор данных работает. Ожидается первое наблюдение модели; прогнозы и ордера отключены.'
+        : latestRun?.status === 'failed'
+          ? 'Последний цикл сбора данных завершился ошибкой. Проверьте журнал запусков.'
+          : 'Ожидается первый успешный цикл сбора данных OKX.'
   };
 }
