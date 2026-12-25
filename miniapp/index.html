@@ -21,9 +21,28 @@
       <article><span>Свечей в журнале</span><strong id="candles">0</strong></article>
       <article><span>Инференс-наблюдений</span><strong id="observations">0</strong></article>
       <article><span>Вероятность роста</span><strong id="probability">—</strong></article>
-      <article><span>Проверено прогнозов</span><strong id="forecasts">0</strong></article>
-      <article><span>Net profit factor</span><strong id="profit-factor">—</strong></article>
-      <article><span>Net return</span><strong id="net-return">—</strong></article>
+    </section>
+    <section class="panel">
+      <h2>Prospective paper-forward · GRU</h2>
+      <p>Независимая оценка наблюдений на горизонте 60 минут. Фиксированный порог, комиссии и проскальзывание учтены. Перекрывающиеся сигналы считаются отдельно — портфельная доходность и просадка не рассчитываются.</p>
+      <div class="grid">
+        <article><span>Наблюдений</span><strong id="pf-observations">—</strong></article>
+        <article><span>Завершено</span><strong id="pf-settled">—</strong></article>
+        <article><span>Направленных сделок</span><strong id="pf-trades">—</strong></article>
+        <article><span>Net profit factor</span><strong id="pf-factor">—</strong></article>
+        <article><span>Средний net return</span><strong id="pf-mean">—</strong></article>
+        <article><span>Сумма net return</span><strong id="pf-sum">—</strong></article>
+      </div>
+      <p id="pf-meta">Ожидаем данные paper-forward evaluator.</p>
+    </section>
+    <section class="panel">
+      <h2>Legacy shadow forecasts</h2>
+      <p>Отдельная статистика старого журнала прогнозов. Не смешивается с prospective paper-forward.</p>
+      <div class="grid">
+        <article><span>Проверено прогнозов</span><strong id="forecasts">0</strong></article>
+        <article><span>Net profit factor</span><strong id="profit-factor">—</strong></article>
+        <article><span>Compounded net return</span><strong id="net-return">—</strong></article>
+      </div>
     </section>
     <section class="panel"><h2>Лаборатория</h2><p id="message">Ожидаем подключение TGCloud.</p><button id="refresh">Обновить состояние</button></section>
     <footer>NEUROGRAM · GRAMUSDT ONLY · PAPER RESEARCH</footer>
