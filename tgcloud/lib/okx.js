@@ -29,12 +29,9 @@ export async function fetchClosedCandles({
     throw new RangeError('limit must be an integer between 5 and 300');
   }
 
-  const url = new URL(OKX_CANDLES_URL);
-  url.searchParams.set('instId', INSTRUMENT);
-  url.searchParams.set('bar', INTERVAL);
-  url.searchParams.set('limit', String(limit));
-
-  const response = await fetchImpl(url.toString());
+  // TGCloud's isolate does not expose the standard URL constructor.
+  const url = `${OKX_CANDLES_URL}?instId=${INSTRUMENT}&bar=${INTERVAL}&limit=${limit}`;
+  const response = await fetchImpl(url);
   if (!response.ok) throw new Error(`OKX HTTP error: ${response.status}`);
   const payload = await response.json();
   if (payload?.code !== '0' || !Array.isArray(payload.data)) {
