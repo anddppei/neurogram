@@ -16,14 +16,13 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
       - run: ruff check src tests --select E4,E7,E9,F
-  miniapp-check:
+  tgcloud-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - run: npm run check:tgcloud
+      - run: npm run test:tgcloud
       - run: node --check miniapp/app.js
-      - run: node --check tgcloud/handlers/status.js
-      - run: node --check tgcloud/handlers/telegram.js
-      - run: node --check tgcloud/tasks/gramResearch.js
