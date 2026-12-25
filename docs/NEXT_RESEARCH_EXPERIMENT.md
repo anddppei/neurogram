@@ -49,3 +49,15 @@ This experiment is diagnostic only. It cannot consume the retired holdout, autho
 The research artifact now includes `feature_variant_comparison` with each variant's feature names, feature count, timeframe groups, fold-local scaler metadata, best epoch, train/validation losses, generalization gap, classification metrics, and fixed-threshold paper metrics for both GRU and logistic baseline. The `walk_forward` field continues to expose the full-context result for existing consumers.
 
 The base 15m variant deliberately excludes news and fused summary-score columns; it contains the underlying 15m technical and mathematical inputs. The full-context variant retains every currently constructed feature. Unavailable timeframe groups are omitted rather than silently treated as evidence. All variants use the configured fixed threshold and identical fold boundaries; the comparison does not select a winner or alter the production candidate gate.
+
+
+## Probability-quality diagnostics
+
+The classification report now includes proper probability scores and a fixed-bin reliability summary in addition to thresholded accuracy, precision, recall, and F1:
+
+- Brier score: mean squared error between predicted probability and binary outcome; lower is better.
+- Log loss: negative log likelihood of the observed binary outcomes; lower is better and confident wrong predictions are penalized strongly.
+- Expected calibration error (ECE): count-weighted absolute difference between mean predicted probability and observed positive frequency across ten equal-width bins.
+- Calibration-bin records: bin boundaries, sample count, mean predicted probability, and observed positive rate.
+
+These are descriptive diagnostics only. They do not optimize the decision threshold, alter model weights, or authorize model promotion. Calibration bins with very few observations are noisy and must be interpreted alongside their counts and fold-by-fold results. Never calculate or tune calibration on the retired historical holdout; use only the already-defined chronological validation folds and later prospective paper-forward observations. The same metrics are emitted for GRU and logistic-baseline classification reports so probability quality can be compared on the same labeled samples.
