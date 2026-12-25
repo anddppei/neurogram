@@ -56,3 +56,5 @@ PyTorch GRU gate order is reset, update, new. The new gate uses tanh(W_in x + b_
 - Next parity gate: package the four-window real-candle plus candidate-weight reference into a compact deterministic CI fixture, then add explicit warm-up/RSI-degenerate boundary fixtures. The existing local run already compared the repository's `inferCompactCandidate` against PyTorch across rising, falling, sideways, and high-volatility windows. Forecast creation and real orders remain disabled.
 
 - The 64x17 real-candle window checksum was added in commit `d7c4468`; it compares all 1,088 Python/JavaScript feature values after 1e-4 quantization. This is a whole-window regression check, not yet full actual-candidate inference parity.
+
+- GitHub Actions run `51748614325` for code commit `6fc8dc3ff97f9da32eef475451dc9089c7d9066f` completed successfully: both `python-tests` (dependency installation, pytest, Ruff) and `tgcloud-check` (TGCloud checks, Node tests, Mini App syntax) passed. The two subsequent commits only reconciled documentation wording; no runtime or test code changed.
