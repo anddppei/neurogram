@@ -10,16 +10,20 @@
 </head>
 <body>
   <main class="app">
-    <header><div class="eyebrow">ADAPTIVE TRADING INTELLIGENCE</div><h1>НЕЙРОГРАМ</h1><p>Обучение модели на GRAMUSDT</p></header>
+    <header><div class="eyebrow">ADAPTIVE TRADING INTELLIGENCE</div><h1>НЕЙРОГРАМ</h1><p>Обучение и paper-наблюдение GRAMUSDT</p></header>
     <section class="hero"><div class="label">АКТИВ</div><div class="symbol">GRAMUSDT</div><div class="status"><span class="dot"></span> PAPER MODE · REAL ORDERS OFF</div></section>
     <section class="grid">
-      <article><span>Модель</span><strong id="model">Не обучена</strong></article>
-      <article><span>Последнее обучение</span><strong id="trained">—</strong></article>
-      <article><span>Последний сигнал</span><strong id="signal">Нет данных</strong></article>
+      <article><span>Модель</span><strong id="model">Не подключена</strong></article>
+      <article><span>Последний цикл</span><strong id="trained">—</strong></article>
+      <article><span>Последний прогноз</span><strong id="signal">Нет прогноза</strong></article>
       <article><span>Состояние</span><strong id="health">Ожидание API</strong></article>
+      <article><span>Свечей в журнале</span><strong id="candles">0</strong></article>
+      <article><span>Проверено прогнозов</span><strong id="forecasts">0</strong></article>
+      <article><span>Net profit factor</span><strong id="profit-factor">—</strong></article>
+      <article><span>Net return</span><strong id="net-return">—</strong></article>
     </section>
-    <section class="panel"><h2>Лаборатория</h2><p id="message">Подключите Mini App к TGCloud API, чтобы получать состояние модели и экспериментов.</p><button id="refresh">Обновить состояние</button></section>
-    <footer>NEUROGRAM · GRAMUSDT ONLY</footer>
+    <section class="panel"><h2>Лаборатория</h2><p id="message">Ожидаем подключение TGCloud.</p><button id="refresh">Обновить состояние</button></section>
+    <footer>NEUROGRAM · GRAMUSDT ONLY · PAPER RESEARCH</footer>
   </main>
   <script src="./app.js"></script>
 </body>
