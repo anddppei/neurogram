@@ -75,6 +75,7 @@ export async function settleDueForecasts(candles, now = new Date()) {
         - 2 * (forecast.feeRatePerSide + forecast.slippageRatePerSide);
     const payload = {
       settledAt: nowIso,
+      entryTime: forecast.entryTime,
       targetTime: forecast.targetTime,
       futureClose: candle.close,
       grossReturn,
