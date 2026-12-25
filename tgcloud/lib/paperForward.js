@@ -78,14 +78,6 @@ export function evaluatePaperForwardObservations({
   const models = [...groups.values()].map((group) => {
     const gains = group.netReturns.filter((value) => value > 0).reduce((sum, value) => sum + value, 0);
     const losses = -group.netReturns.filter((value) => value < 0).reduce((sum, value) => sum + value, 0);
-    let equity = 1;
-    let peak = 1;
-    let maxDrawdown = 0;
-    for (const value of group.netReturns) {
-      equity *= 1 + value;
-      peak = Math.max(peak, equity);
-      maxDrawdown = Math.max(maxDrawdown, (peak - equity) / peak);
-    }
     const trades = group.directionalTrades;
     return {
       modelSha256: group.modelSha256,
@@ -96,8 +88,8 @@ export function evaluatePaperForwardObservations({
       directionalTrades: trades,
       netWinRate: trades ? group.wins / trades : null,
       netProfitFactor: losses > 0 ? gains / losses : gains > 0 ? null : 0,
-      compoundedNetReturn: trades ? equity - 1 : null,
-      maxDrawdown: trades ? maxDrawdown : null,
+      netReturnSum: trades ? group.netReturns.reduce((sum, value) => sum + value, 0) : null,
+      overlapPolicy: 'independent_overlapping_forecast_cohorts_no_portfolio_drawdown',
       meanNetReturn: trades ? group.netReturns.reduce((sum, value) => sum + value, 0) / trades : null,
       firstEntryTime: group.firstEntryTime,
       lastEntryTime: group.lastEntryTime,
@@ -111,6 +103,7 @@ export function evaluatePaperForwardObservations({
     horizonBars,
     horizonMinutes: horizonBars * 15,
     thresholdPolicy: 'fixed_observation_threshold_two_sided_no_tuning',
+    returnAggregation: 'per_forecast_independent; signals may overlap; no compounded portfolio return or drawdown is reported',
     feeRatePerSide: fee,
     slippageRatePerSide: slippage,
     roundTripCost: 2 * (fee + slippage),
