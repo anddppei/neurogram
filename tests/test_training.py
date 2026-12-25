@@ -343,6 +343,7 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     candidate = json.loads((tmp_path / "out" / "compact_gru16_candidate.json").read_text())
 
     assert result["status"] == "exported_candidate_not_activated"
+    assert len(result["artifact_sha256"]) == 64
     assert result["fixed_epochs"] == 3
     assert result["historical_holdout_used"] is False
     assert candidate["feature_names"] == ["return_1", "math_realized_vol_16"]
