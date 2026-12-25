@@ -280,3 +280,31 @@ test('real OKX candle window matches the full 64x17 Python feature reference', (
   const digest = createHash('sha256').update(quantized.join(',')).digest('hex');
   assert.equal(digest, 'b5d5c10bb8c231dab604c541fb6d0e2f4e65c8df83e58263eb63e6a8864cb153');
 });
+
+
+test('actual exported GRU candidate matches PyTorch on a real OKX GRAMUSDT window', () => {
+  const candleEncoded = readFileSync(new URL('./fixtures/real-candle-parity-2026-12-25.json.gz.b64', import.meta.url), 'utf8').trim();
+  const candidateEncoded = readFileSync(new URL('./fixtures/actual-candidate-reference-2026-12-25.json.gz.b64', import.meta.url), 'utf8').trim();
+  const candleFixture = JSON.parse(gunzipSync(Buffer.from(candleEncoded, 'base64')).toString('utf8'));
+  const reference = JSON.parse(gunzipSync(Buffer.from(candidateEncoded, 'base64')).toString('utf8'));
+  assert.equal(reference.symbol, 'GRAMUSDT');
+  assert.equal(reference.interval, '15m');
+  const candles = candleFixture.candles_micro_price.map(([open, high, low, close, volume]) => ({
+    open: open / 1_000_000, high: high / 1_000_000, low: low / 1_000_000,
+    close: close / 1_000_000, volume,
+  }));
+
+  const actual = inferCompactCandidate(candles, reference.candidate);
+  for (let index = 0; index < 2; index += 1) {
+    assert.ok(Math.abs(actual.logits[index] - reference.expected_logits[index]) < reference.tolerance_logits,
+      `actual candidate logit ${index} differs from PyTorch reference`);
+  }
+  assert.ok(Math.abs(actual.rawProbabilityUp - reference.expected_raw_probability_up)
+    < reference.tolerance_probability);
+  assert.ok(Math.abs(actual.probabilityUp - reference.expected_probability_up)
+    < reference.tolerance_probability);
+  assert.equal(actual.thresholdIsValidated, false);
+  assert.equal(actual.forecastCreationEnabled, false);
+  assert.equal(actual.realOrdersEnabled, false);
+  assert.equal(actual.state, 'research_inference_only');
+});
