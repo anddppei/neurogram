@@ -18,3 +18,4 @@ artifacts/
 models/
 .DS_Store
 node_modules/
+\n# Telegram Serverless local credentials and revision state\n.tgcloud/\n
