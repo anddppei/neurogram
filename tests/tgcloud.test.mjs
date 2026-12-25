@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchClosedCandles } from '../tgcloud/lib/okx.js';
 import { gruForward, probabilityUp } from '../tgcloud/lib/gru.js';
+import { buildBase15mFeatures, prepareCompactSequence } from '../tgcloud/lib/features.js';
+import { inferCompactCandidate } from '../tgcloud/lib/candidate.js';
 
 const row = (openTime, close = '1.25', confirm = '1') => [
   String(openTime), '1.20', '1.30', '1.10', close, '100', '90', '112.5', confirm,
@@ -102,4 +104,75 @@ test('GRU kernel rejects malformed tensor shapes and non-finite inputs', () => {
   };
   assert.throws(() => gruForward([[Number.NaN]], weights), /finite/);
   assert.throws(() => gruForward([[0]], { ...weights, head_weight: [0] }), /head_weight/);
+});
+
+
+const baseFeatureNames = [
+  'return_1', 'return_4', 'return_16', 'ema_gap_9', 'ema_gap_21', 'ema_gap_50',
+  'rsi_14', 'atr_pct_14', 'volatility_20', 'volume_change', 'math_log_return_1',
+  'math_realized_vol_16', 'math_return_zscore_20', 'math_efficiency_ratio_16',
+  'math_range_position_16', 'math_volume_zscore_20', 'math_risk_adjusted_momentum_16',
+];
+
+function syntheticCandles(count = 120) {
+  return Array.from({ length: count }, (_, index) => {
+    const close = 1 + index * 0.001 + Math.sin(index / 4) * 0.01;
+    return {
+      open: close - 0.001,
+      high: close + 0.01,
+      low: close - 0.01,
+      close,
+      volume: 100 + index * 0.5 + Math.cos(index / 5),
+    };
+  });
+}
+
+function zeroCandidate() {
+  const inputSize = baseFeatureNames.length;
+  const hiddenSize = 16;
+  return {
+    format: 'neurogram.compact-gru16.v1',
+    symbol: 'GRAMUSDT',
+    interval: '15m',
+    paper_only: true,
+    architecture: {
+      type: 'torch.nn.GRU', hidden_size: hiddenSize,
+      gate_order: ['reset', 'update', 'new'],
+    },
+    feature_names: baseFeatureNames,
+    sequence_length: 64,
+    scaler: { mean: new Array(inputSize).fill(0), scale: new Array(inputSize).fill(1) },
+    class_weights: [1, 1],
+    probability_correction: 'inverse_class_weight_prior_correction',
+    observation_threshold: 0.60,
+    weights: {
+      weight_ih_l0: new Array(3 * hiddenSize * inputSize).fill(0),
+      weight_hh_l0: new Array(3 * hiddenSize * hiddenSize).fill(0),
+      bias_ih_l0: new Array(3 * hiddenSize).fill(0),
+      bias_hh_l0: new Array(3 * hiddenSize).fill(0),
+      head_weight: new Array(2 * hiddenSize).fill(0),
+      head_bias: [0, 0.2],
+    },
+  };
+}
+
+test('base_15m feature builder emits ordered, finite causal rows', () => {
+  const features = buildBase15mFeatures(syntheticCandles(), baseFeatureNames);
+  assert.ok(features.length >= 64);
+  assert.equal(features.at(-1).length, baseFeatureNames.length);
+  assert.ok(features.every((row) => row.every(Number.isFinite)));
+  const sequence = prepareCompactSequence(syntheticCandles(), zeroCandidate());
+  assert.equal(sequence.length, 64);
+  assert.equal(sequence[0].length, baseFeatureNames.length);
+});
+
+test('compact candidate inference is research-only and cannot enable forecasts or orders', () => {
+  const result = inferCompactCandidate(syntheticCandles(), zeroCandidate());
+  assert.equal(result.symbol, 'GRAMUSDT');
+  assert.equal(result.interval, '15m');
+  assert.equal(result.thresholdIsValidated, false);
+  assert.equal(result.forecastCreationEnabled, false);
+  assert.equal(result.realOrdersEnabled, false);
+  assert.ok(Number.isFinite(result.probabilityUp));
+  assert.ok(result.probabilityUp > 0.5);
 });
