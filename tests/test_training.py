@@ -319,8 +319,6 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     labels = np.where(np.arange(rows) % 2 == 0, 1.0, 0.0)
     labels[::9] = np.nan
     times = pd.date_range("2026-01-01", periods=rows, freq="15min", tz="UTC").astype(str).to_numpy()
-    source = tmp_path / "gramusdt.csv"
-    source.write_text("open_time,close\n2026-01-01T00:00:00Z,1\n", encoding="utf-8")
     config = {
         "training": {
             "sequence_length": 8, "batch_size": 32, "learning_rate": 0.001,
@@ -340,7 +338,7 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     result = _export_compact_candidate(
         features, labels, times, val_end=120, seq_len=8, horizon=2,
         cfg=config, complexity_comparison=comparison,
-        output_dir=tmp_path / "out", candles_path=str(source),
+        output_dir=tmp_path / "out",
     )
     candidate = json.loads((tmp_path / "out" / "compact_gru16_candidate.json").read_text())
 
@@ -369,5 +367,5 @@ def test_compact_candidate_export_requires_multiple_walk_forward_folds(tmp_path)
             np.arange(100).astype(str), val_end=80, seq_len=8, horizon=2,
             cfg={"training": {}, "evaluation": {}},
             complexity_comparison={"variants": {"compact_gru_16": {"fold_count": 1, "folds": []}}},
-            output_dir=tmp_path, candles_path=str(tmp_path / "missing.csv"),
+            output_dir=tmp_path,
         )
