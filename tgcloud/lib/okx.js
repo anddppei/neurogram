@@ -87,5 +87,9 @@ export async function fetchClosedCandles({
 
   const candles = [...byOpenTime.values()].sort((a, b) => a.openTimeMs - b.openTimeMs);
   if (!candles.length) throw new Error('OKX returned no fully closed GRAMUSDT 15m candles');
+  const latestAgeMs = nowMs - candles[candles.length - 1].closeTimeMs;
+  if (latestAgeMs < 0 || latestAgeMs > 30 * 60 * 1000) {
+    throw new Error('Latest confirmed OKX 15m candle is stale');
+  }
   return candles;
 }
