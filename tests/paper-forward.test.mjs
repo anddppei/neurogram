@@ -57,7 +57,8 @@ test('paper-forward evaluator rejects invalid probability, threshold, and scope'
   assert.throws(() => evaluatePaperForwardObservations({
     observations: [{ ...observation(entry, 1.2) }], candles,
   }), /probability or threshold/);
-  assert.throws(() => evaluatePaperForwardObservations({
+  const outOfScope = evaluatePaperForwardObservations({
     observations: [{ ...observation(entry, 0.7), interval: '1h' }], candles,
-  }), /Invalid model SHA-256/);
+  });
+  assert.equal(outOfScope.models.length, 0);
 });
