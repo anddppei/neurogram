@@ -26,7 +26,7 @@ Fixed threshold 0.60, three chronological folds, no fold-level threshold optimiz
 | Fold | Trades | Net return | Profit factor | Max drawdown |
 |---|---:|---:|---:|---:|
 | 1 | 86 | -13.39% | 0.585 | 15.02% |
-| 2 | 68 | -0.88% | 0.942 | 4.48% |
+| 2 | 68 | -0.42% | 0.990 | 4.51% |
 | 3 | 80 | +6.28% | 1.230 | 6.42% |
 
 Only one of three folds was positive. The first fold breached the 15% drawdown limit marginally. This is not stable evidence of an edge. A single positive validation aggregate does not override the fold instability.
