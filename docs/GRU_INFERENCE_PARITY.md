@@ -1,0 +1,40 @@
+# GRAMUSDT 15m GRU inference parity gate
+
+## Current state
+
+The tgcloud/lib/gru.js module contains an isolated, dependency-free forward-pass kernel for a single-layer, unidirectional torch.nn.GRU(batch_first=True) followed by the existing two-class linear head. Its gate order and reset-after candidate calculation match PyTorch's GRU equations.
+
+The kernel is not imported by the scheduled task, status endpoint, Mini App, or forecast writer. It cannot create forecasts. The current research artifact's model.pt is the legacy full-context model, not the compact GRU-16 base_15m candidate. It must not be loaded as though it were the compact candidate.
+
+## Tensor export contract
+
+For the selected compact GRU-16 candidate, an exporter must serialize:
+
+- hiddenSize: 16.
+- weight_ih_l0: row-major [3H, I].
+- weight_hh_l0: row-major [3H, H].
+- bias_ih_l0 and bias_hh_l0: [3H].
+- head_weight: row-major [2, H].
+- head_bias: [2].
+- Ordered feature_names, fold-independent final scaler mean/scale, sequence length, horizon, fixed observation threshold, training data cutoff, source data hash, code SHA, and model artifact hash.
+
+PyTorch GRU gate order is reset, update, new. The new gate uses tanh(W_in x + b_in + r * (W_hn h + b_hn)), not a reset-before-matrix-multiply approximation. The kernel uses stable sigmoid and softmax calculations and validates tensor dimensions and finite values.
+
+## Required parity tests before activation
+
+1. Train/refit the compact GRU-16 on base_15m only, using training plus validation history and never loading the retired historical holdout. Fix the refit epoch count from the predeclared fold protocol; do not optimize it against prospective data.
+2. Export the exact model tensors and scaler metadata from that dedicated model. Do not reuse the existing model.pt unless its architecture, feature order, and training scope are proven identical.
+3. Build a deterministic fixture containing actual GRAMUSDT 15m candle windows and the exact Python feature output for those windows.
+4. Save PyTorch logits/probabilities for multiple windows, including flat, rising, falling, and high-volatility examples. Include boundary and non-finite-input rejection cases.
+5. Compare JS and PyTorch hidden states, logits, and corrected probability_up. Initial acceptance tolerance: absolute error no greater than 1e-6 for float64 reference fixtures and 1e-5 for float32 exported tensors. Investigate any larger error; do not widen tolerances to force a pass.
+6. Implement and independently test a JavaScript base_15m feature builder that matches Python warm-up, EMA, RSI degenerate windows, ATR, rolling sample standard deviation, volume change, missing-value handling, and feature ordering. No forecast until both feature and model parity pass.
+7. Only then add a separately versioned candidate inference path that writes immutable paper forecasts. Keep forecast creation behind an explicit disabled-by-default gate until all parity tests pass.
+
+## Safety and promotion
+
+- Only GRAMUSDT 15m is supported.
+- Historical holdout remains retired and must not be loaded or scored.
+- Threshold 0.60 is a fixed research observation setting, not a validated trading threshold.
+- No Champion promotion is authorized by parity.
+- Prospective paper-forward evidence is required after inference parity.
+- Exchange order execution remains disabled.
