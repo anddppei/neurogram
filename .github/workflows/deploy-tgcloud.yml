@@ -17,7 +17,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ secrets.TGCLOUD_TOKEN != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -29,10 +28,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
-      - run: npm install --no-audit --no-fund
-      - run: npx tgcloud status
-      - run: npx tgcloud push
-      - run: npx tgcloud migrate --safe
-      - run: npx tgcloud run tasks/gramResearch '{}'
-      - run: npx tgcloud tasks
+      - name: Deploy, migrate safe schema changes, and smoke-test
+        if: ${{ env.TGCLOUD_TOKEN != '' }}
+        run: |
+          npm install --no-audit --no-fund
+          npx tgcloud status
+          npx tgcloud push
+          npx tgcloud migrate --safe
+          npx tgcloud run tasks/gramResearch '{}'
+          npx tgcloud tasks
+      - name: Skip until the repository secret is configured
+        if: ${{ env.TGCLOUD_TOKEN == '' }}
+        run: echo "TGCloud deployment skipped; add the TGCLOUD_TOKEN repository secret to enable it."
