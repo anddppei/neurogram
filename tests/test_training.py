@@ -350,6 +350,8 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     assert candidate["feature_names"] == ["return_1", "math_realized_vol_16"]
     assert candidate["training"]["input_data_end_index_exclusive"] == 120
     assert candidate["training"]["target_end_index"] < 118
+    assert candidate["source_data_scope"] == "pre_holdout_feature_rows_and_eligible_labels_only"
+    assert len(candidate["source_data_sha256"]) == 64
     assert candidate["activation_state"] == "candidate_export_only_parity_not_yet_verified"
     assert candidate["forecast_creation_enabled"] is False
     assert candidate["real_orders_enabled"] is False
