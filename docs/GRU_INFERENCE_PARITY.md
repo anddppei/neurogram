@@ -66,3 +66,11 @@ PyTorch GRU gate order is reset, update, new. The new gate uses tanh(W_in x + b_
 - The TGCloud suite includes the actual exported GRU candidate vs PyTorch test on a real 464-candle GRAMUSDT 15m window. The committed reference contains candidate tensors and expected PyTorch outputs; the test verifies logits, raw probability, and class-weight-corrected probability within 1e-5.
 - The same run includes feature warm-up and RSI all-gain/all-loss boundary tests. Four-regime inference parity remains locally verified only and is not represented as a CI gate.
 - This is numerical implementation parity, not evidence of predictive edge. Forecast creation, Champion promotion, and real orders remain disabled.
+
+
+## Verification record — latest candidate end-to-end CI gate (2026-12-25)
+
+- GitHub Actions run `51757304291` for commit `0d3e4ed5e204a3a96838e26e3fe84b12ef6c1961` completed successfully. Both `python-tests` (dependency installation, pytest, Ruff) and `tgcloud-check` (TGCloud checks, TGCloud tests, Mini App syntax) passed.
+- The TGCloud suite now includes the latest exported compact GRU-16 candidate, SHA-256 `e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e`, tested end-to-end through the repository's actual candle-to-feature-to-scaler-to-GRU inference path on 100 contiguous real OKX GRAMUSDT 15m candles. JavaScript logits, raw probability, and class-weight-corrected probability are checked against the PyTorch reference at 1e-5 tolerance.
+- The test also asserts the research-only safety state: `thresholdIsValidated=false`, `forecastCreationEnabled=false`, `realOrdersEnabled=false`, and `state=research_inference_only`.
+- This closes the latest-candidate single-window end-to-end numerical parity CI gate. It does not establish predictive edge, validate a trading threshold, or authorize Champion promotion. Four-regime parity remains a local verification rather than a CI gate. Forecast creation and real orders remain disabled.
