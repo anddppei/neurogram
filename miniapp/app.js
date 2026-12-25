@@ -27,13 +27,19 @@
         callEndpoint('getStatus'),
         callEndpoint('getShadowMetrics'),
       ]);
-      $('model').textContent = status.modelStatus === 'ready' ? 'Готова' : 'Не подключена';
+      $('model').textContent = status.modelStatus === 'observation_active'
+        ? 'Наблюдение активно'
+        : status.modelStatus === 'deployed_waiting_for_first_inference'
+          ? 'Подключена · ожидание'
+          : 'Не подключена';
       $('trained').textContent = status.lastCycleAt
         ? new Date(status.lastCycleAt).toLocaleString()
         : '—';
-      $('signal').textContent = status.lastSignal
-        ? (status.lastSignal.direction === 1 ? 'LONG' : status.lastSignal.direction === -1 ? 'SHORT' : 'NEUTRAL')
-        : 'Нет прогноза';
+      $('signal').textContent = 'Отключены · режим наблюдения';
+      $('observations').textContent = String(status.inferenceObservationCount ?? 0);
+      $('probability').textContent = status.lastInference
+        ? percent(status.lastInference.probabilityUp)
+        : '—';
       $('health').textContent = status.status || 'Неизвестно';
       $('candles').textContent = String(status.candleCount ?? 0);
       $('forecasts').textContent = String(metrics.settledForecasts ?? 0);
