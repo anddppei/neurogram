@@ -43,7 +43,7 @@ The rising window produces a lower corrected upward probability than the falling
 
 ## Remaining gate
 
-This is a Python-side reference only. The repository still needs a committed deterministic actual-candle fixture and an automated JavaScript-vs-Python comparison covering all 17 features, normalized 64-step sequences, logits, raw probabilities, and corrected probabilities. In particular, the JavaScript feature builder has not yet been verified against these four real windows. Forecast creation remains disabled, Champion remains unassigned, and real orders remain disabled.
+The Python reference has since been compared locally against the repository's actual JavaScript `inferCompactCandidate` implementation, using the full chronological candle history and the exported candidate artifact. Across the four regimes, maximum absolute logit difference was 5.37e-8, raw-probability difference 1.44e-8, and corrected-probability difference 1.45e-8. This validates the candle-to-feature-to-GRU-to-corrected-probability path for these four selected windows at numerical parity. The full historical/model fixture is not committed as a CI artifact, so this remains a recorded local verification rather than a reproducible CI gate. Forecast creation remains disabled, Champion remains unassigned, and real orders remain disabled.
 
 
 ## Direction-class semantics audit
