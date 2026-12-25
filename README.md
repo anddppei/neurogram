@@ -40,10 +40,14 @@ neurogram report
 
 - `src/neurogram/` — ML-ядро, загрузка данных и CLI.
 - `tests/` — проверки ограничений, признаков, разбиения и paper-метрик.
-- `tgcloud/` — HTTP handlers и фоновые задачи для TGCloud.
+- `tgcloud/schema.js` — постоянная SQLite-схема журнала свечей, прогнозов, событий и циклов.
+- `tgcloud/lib/` — получение закрытых OKX-свечей и идемпотентный журнал.
+- `tgcloud/tasks/gramResearch.js` — цикл сбора данных и расчёта уже записанных paper-прогнозов каждые 15 минут.
+- `tgcloud/endpoints/` — Mini App endpoints статуса и paper-метрик.
+- `tgcloud/handlers/message.js` — команды Telegram-бота.
 - `miniapp/` — Telegram Mini App.
 - `docs/` — архитектура и политика обучения.
 
 ## Развёртывание
 
-TGCloud ещё необходимо подключить к этому GitHub-репозиторию и настроить переменные окружения в панели TGCloud. Наличие файлов в GitHub само по себе не означает, что приложение уже развёрнуто.
+Для автоматического деплоя откройте @BotFather → бот → Serverless → CLI Access, получите CLI access token и сохраните его в GitHub repository secret с именем `TGCLOUD_TOKEN`. Workflow `.github/workflows/deploy-tgcloud.yml` затем публикует Mini App, модули и расписание, применяет только безопасные аддитивные миграции и запускает smoke-test. До добавления секрета деплой пропускается. Наличие файлов в GitHub само по себе не означает, что приложение уже развёрнуто.
