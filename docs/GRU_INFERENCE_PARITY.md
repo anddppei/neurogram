@@ -4,7 +4,11 @@
 
 The tgcloud/lib/gru.js module contains an isolated, dependency-free forward-pass kernel for a single-layer, unidirectional torch.nn.GRU(batch_first=True) followed by the existing two-class linear head. Its gate order and reset-after candidate calculation match PyTorch's GRU equations.
 
-The kernel is not imported by the scheduled task, status endpoint, Mini App, or forecast writer. It cannot create forecasts. The current research artifact's model.pt is the legacy full-context model, not the compact GRU-16 base_15m candidate. It must not be loaded as though it were the compact candidate.
+The kernel is not imported by the scheduled task, status endpoint, Mini App, or forecast writer. It cannot create forecasts. The current research artifact's model.pt remains the legacy full-context model and must not be loaded as the compact candidate.
+
+The research pipeline now writes a separate `compact_gru16_candidate.json` after at least two compact-GRU walk-forward folds complete. It uses the median fold best-epoch count, refits on base_15m labels ending before the retired holdout, and fits its scaler only on pre-holdout feature rows. The export records the source data hash, feature order, class weights, scaler, model tensors, cutoff, and safety flags. It is an offline research artifact only.
+
+A JavaScript `tgcloud/lib/features.js` implementation now builds the ordered base_15m technical and mathematical features, and `tgcloud/lib/candidate.js` provides a research-only inference wrapper with inverse-class-weight probability correction. Neither module is connected to scheduled collection, forecast storage, or the Mini App. Feature parity against Python has not yet been established.
 
 ## Tensor export contract
 
