@@ -307,7 +307,7 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     import json
     from neurogram.training import _export_compact_candidate
 
-    rows = 160
+    rows = 220
     rng = np.random.default_rng(23)
     features = pd.DataFrame({
         "return_1": rng.normal(0, 0.01, rows),
@@ -336,7 +336,7 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     }
 
     result = _export_compact_candidate(
-        features, labels, times, val_end=120, seq_len=8, horizon=2,
+        features, labels, times, val_end=180, seq_len=8, horizon=2,
         cfg=config, complexity_comparison=comparison,
         output_dir=tmp_path / "out",
     )
@@ -347,8 +347,8 @@ def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
     assert result["fixed_epochs"] == 3
     assert result["historical_holdout_used"] is False
     assert candidate["feature_names"] == ["return_1", "math_realized_vol_16"]
-    assert candidate["training"]["input_data_end_index_exclusive"] == 120
-    assert candidate["training"]["target_end_index"] < 118
+    assert candidate["training"]["input_data_end_index_exclusive"] == 180
+    assert candidate["training"]["target_end_index"] < 178
     assert candidate["source_data_scope"] == "pre_holdout_feature_rows_and_eligible_labels_only"
     assert len(candidate["source_data_sha256"]) == 64
     assert candidate["activation_state"] == "candidate_export_only_parity_not_yet_verified"
