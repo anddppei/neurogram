@@ -1,7 +1,7 @@
 name: GRAMUSDT Research
 on:
   push:
-    branches: [main]
+    branches: [main, research/seed-comparison]
     paths:
       - "src/neurogram/**"
       - "configs/default.yaml"
@@ -30,7 +30,6 @@ on:
     - cron: "17 3 * * 1"
 permissions:
   contents: read
-# Keep only the newest research run for a branch; superseded training is cancelled.
 concurrency:
   group: gramusdt-research-${{ github.ref }}
   cancel-in-progress: true
@@ -57,7 +56,7 @@ jobs:
           SEED="${{ inputs.seed || '42' }}"
           SEEDS="${{ inputs.seeds || '42,123,2026' }}"
           echo "Research started: $(date -u +%FT%TZ); days=$DAYS; seed=$SEED; seeds=$SEEDS; runner=$(uname -a)"
-          if [ "${{ inputs.compare_seeds || 'false' }}" = "true" ]; then
+          if [ "${{ inputs.compare_seeds || 'false' }}" = "true" ] || [ "${GITHUB_REF_NAME}" = "research/seed-comparison" ]; then
             timeout --signal=TERM --kill-after=60s 120m neurogram compare-seeds --days "$DAYS" --source okx --seeds "$SEEDS"
           else
             timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx --seed "$SEED"
