@@ -70,7 +70,7 @@ def test_probability_quality_metrics_report_calibration_and_proper_scores():
     )
     assert metrics["accuracy"] == 1.0
     assert metrics["brier_score"] == pytest.approx(0.085)
-    assert metrics["log_loss"] == pytest.approx(0.3080930463290521)
+    assert metrics["log_loss"] == pytest.approx(0.30809306971190853)
     assert metrics["expected_calibration_error"] == pytest.approx(0.25)
     assert metrics["calibration_bin_count"] == 10
     assert sum(item["count"] for item in metrics["calibration_bins"]) == 4
