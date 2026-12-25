@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .config import load_config
 from .data import download_klines
-from .research import run_research
+from .research import create_dataset_snapshot, run_research
 from .training import train_experiment
 
 
@@ -25,6 +25,13 @@ def main():
     run.add_argument("--runs-dir", default="artifacts/runs")
     run.add_argument("--seed", type=int, default=None,
                      help="Override the configured training seed for reproducible comparisons")
+    compare = sub.add_parser("compare-seeds", help="Train multiple seeds against one frozen GRAMUSDT dataset")
+    compare.add_argument("--days", type=int, default=190)
+    compare.add_argument("--source", choices=("okx",), default="okx")
+    compare.add_argument("--seeds", default="42,123,2026")
+    compare.add_argument("--runs-dir", default="artifacts/runs")
+    compare.add_argument("--dataset-dir", default="artifacts/datasets/gramusdt-15m")
+    compare.add_argument("--summary", default="artifacts/seed-comparison.json")
     report = sub.add_parser("report")
     report.add_argument("--input", default="artifacts/current/experiment.json")
     args = parser.parse_args()
@@ -42,6 +49,25 @@ def main():
             days=args.days, runs_dir=args.runs_dir, source=args.source, seed=args.seed
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "compare-seeds":
+        try:
+            seeds = [int(value.strip()) for value in args.seeds.split(",") if value.strip()]
+        except ValueError as exc:
+            raise SystemExit("--seeds must be comma-separated integers") from exc
+        if not seeds or len(set(seeds)) != len(seeds) or any(seed < 0 or seed > 2_147_483_647 for seed in seeds):
+            raise SystemExit("--seeds must contain unique integers between 0 and 2147483647")
+        snapshot = create_dataset_snapshot(days=args.days, dataset_dir=args.dataset_dir, source=args.source)
+        results = []
+        for seed in seeds:
+            results.append(run_research(days=args.days, runs_dir=args.runs_dir, source=args.source, seed=seed, dataset_dir=args.dataset_dir))
+        hashes = {item["dataset_snapshot_sha256"] for item in results}
+        if hashes != {snapshot["snapshot_sha256"]}:
+            raise SystemExit("Seed comparison aborted: dataset snapshot hashes do not match")
+        summary = {"symbol": "GRAMUSDT", "interval": "15m", "source": "okx", "snapshot_sha256": snapshot["snapshot_sha256"], "seeds": seeds, "runs": [{"run_id": item["run_id"], "seed": item["training_seed"], "dataset_sha256": item["dataset_snapshot_sha256"]} for item in results], "paper_only": True, "champion_activated": False}
+        summary_path = Path(args.summary)
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
         path = Path(args.input)
         if not path.exists():
