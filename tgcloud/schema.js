@@ -1,0 +1,66 @@
+import { index, integer, json, real, table, text } from 'sdk/db';
+
+export const marketCandles = table('market_candles', {
+  candleId: text('candle_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  interval: text('interval').notNull(),
+  openTime: text('open_time').notNull(),
+  closeTime: text('close_time').notNull(),
+  open: real('open').notNull(),
+  high: real('high').notNull(),
+  low: real('low').notNull(),
+  close: real('close').notNull(),
+  volume: real('volume').notNull(),
+  quoteVolume: real('quote_volume').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  rawPayload: json('raw_payload').notNull(),
+  retrievedAt: integer('retrieved_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byCloseTime: index('idx_market_candles_close_time').on(t.closeTime),
+  bySymbolInterval: index('idx_market_candles_symbol_interval').on(t.symbol, t.interval),
+}));
+
+export const shadowForecasts = table('shadow_forecasts', {
+  forecastId: text('forecast_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  interval: text('interval').notNull(),
+  modelVersion: text('model_version').notNull(),
+  entryTime: text('entry_time').notNull(),
+  entryClose: real('entry_close').notNull(),
+  probabilityUp: real('probability_up').notNull(),
+  threshold: real('threshold').notNull(),
+  horizonBars: integer('horizon_bars').notNull(),
+  targetTime: text('target_time').notNull(),
+  direction: integer('direction').notNull(),
+  feeRatePerSide: real('fee_rate_per_side').notNull(),
+  slippageRatePerSide: real('slippage_rate_per_side').notNull(),
+  sourceCandleId: text('source_candle_id').notNull(),
+  sourceCandleHash: text('source_candle_hash').notNull(),
+  status: text('status').notNull().default('pending'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  due: index('idx_shadow_forecasts_due').on(t.status, t.targetTime),
+  byEntryTime: index('idx_shadow_forecasts_entry_time').on(t.entryTime),
+}));
+
+export const shadowEvents = table('shadow_forecast_events', {
+  eventId: text('event_id').primaryKey(),
+  forecastId: text('forecast_id').notNull(),
+  eventType: text('event_type').notNull(),
+  sourceCandleHash: text('source_candle_hash').notNull(),
+  payload: json('payload').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byForecast: index('idx_shadow_events_forecast').on(t.forecastId),
+  byType: index('idx_shadow_events_type').on(t.eventType),
+}));
+
+export const systemRuns = table('system_runs', {
+  runId: text('run_id').primaryKey(),
+  startedAt: integer('started_at', { mode: 'timestamp' }).notNull(),
+  finishedAt: integer('finished_at', { mode: 'timestamp' }).notNull(),
+  status: text('status').notNull(),
+  details: json('details').notNull(),
+}, (t) => ({
+  byStartedAt: index('idx_system_runs_started_at').on(t.startedAt),
+}));
