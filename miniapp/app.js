@@ -21,7 +21,7 @@
   const ratio = (value) => value == null ? '—' : Number(value).toFixed(3);
 
   async function refresh() {
-    $('message').textContent = 'Получаем состояние NEUROGRAM…';
+    $('message').textContent = 'Получаем состояние NEUROGRAM и paper-forward оценку…';
     try {
       const [status, paperMetrics] = await Promise.all([
         callEndpoint('getStatus'),
