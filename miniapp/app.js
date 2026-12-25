@@ -29,9 +29,11 @@
       ]);
       $('model').textContent = status.modelStatus === 'observation_active'
         ? 'Подключена'
-        : status.modelStatus === 'deployed_waiting_for_first_inference'
-          ? 'Подключена · запуск ожидается'
-          : 'Не подключена';
+        : status.modelStatus === 'observation_stale'
+          ? 'Подключена · наблюдение устарело'
+          : status.modelStatus === 'deployed_waiting_for_first_inference'
+            ? 'Подключена · запуск ожидается'
+            : 'Не подключена';
       $('trained').textContent = status.lastCycleAt
         ? new Date(status.lastCycleAt).toLocaleString()
         : '—';
