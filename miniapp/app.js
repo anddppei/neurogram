@@ -2,31 +2,51 @@
   const tg = window.Telegram?.WebApp;
   tg?.ready();
   tg?.expand();
-  const apiBase = window.NEUROGRAM_API_URL || "";
   const $ = (id) => document.getElementById(id);
-  async function refresh() {
-    $("message").textContent = "Запрашиваем состояние системы…";
-    if (!apiBase) {
-      $("message").textContent = "API TGCloud ещё не подключён. Интерфейс работает в безопасном демонстрационном режиме.";
-      $("health").textContent = "API не подключён";
-      return;
-    }
-    try {
-      const response = await fetch(apiBase.replace(/\/$/, "") + "/api/status", {
-        headers: { "X-Telegram-Init-Data": tg?.initData || "" }
+
+  function callEndpoint(name) {
+    return new Promise((resolve, reject) => {
+      const call = tg?.Serverless?.call;
+      if (typeof call !== 'function') {
+        reject(new Error('Telegram Serverless API недоступен'));
+        return;
+      }
+      call(name, {}, (error, result) => {
+        if (error) reject(new Error(error.message || 'Ошибка TGCloud endpoint'));
+        else resolve(result);
       });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const data = await response.json();
-      $("model").textContent = data.model_status || "Не обучена";
-      $("trained").textContent = data.last_training || "—";
-      $("signal").textContent = data.last_signal || "Нет данных";
-      $("health").textContent = data.status || "Неизвестно";
-      $("message").textContent = data.message || "Состояние обновлено.";
+    });
+  }
+
+  const percent = (value) => value == null ? '—' : `${(value * 100).toFixed(2)}%`;
+  const ratio = (value) => value == null ? '—' : Number(value).toFixed(3);
+
+  async function refresh() {
+    $('message').textContent = 'Получаем состояние NEUROGRAM…';
+    try {
+      const [status, metrics] = await Promise.all([
+        callEndpoint('getStatus'),
+        callEndpoint('getShadowMetrics'),
+      ]);
+      $('model').textContent = status.modelStatus === 'ready' ? 'Готова' : 'Не подключена';
+      $('trained').textContent = status.lastCycleAt
+        ? new Date(status.lastCycleAt).toLocaleString()
+        : '—';
+      $('signal').textContent = status.lastSignal
+        ? (status.lastSignal.direction === 1 ? 'LONG' : status.lastSignal.direction === -1 ? 'SHORT' : 'NEUTRAL')
+        : 'Нет прогноза';
+      $('health').textContent = status.status || 'Неизвестно';
+      $('candles').textContent = String(status.candleCount ?? 0);
+      $('forecasts').textContent = String(metrics.settledForecasts ?? 0);
+      $('profit-factor').textContent = ratio(metrics.netProfitFactor);
+      $('net-return').textContent = percent(metrics.compoundedNetReturn);
+      $('message').textContent = status.message || 'Состояние обновлено.';
     } catch (error) {
-      $("health").textContent = "Ошибка API";
-      $("message").textContent = "Не удалось получить состояние: " + error.message;
+      $('health').textContent = 'API недоступен';
+      $('message').textContent = `Не удалось получить состояние: ${error.message}`;
     }
   }
-  $("refresh").addEventListener("click", refresh);
+
+  $('refresh').addEventListener('click', refresh);
   refresh();
 })();
