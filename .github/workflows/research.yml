@@ -13,6 +13,10 @@ on:
         description: Closed-candle history window in days
         required: false
         default: "190"
+      seed:
+        description: Reproducible GRU training seed (run separate jobs for each seed)
+        required: false
+        default: "42"
   schedule:
     - cron: "17 3 * * 1"
 permissions:
@@ -41,8 +45,9 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           DAYS="${{ inputs.days || '190' }}"
-          echo "Research started: $(date -u +%FT%TZ); days=$DAYS; runner=$(uname -a)"
-          timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx
+          SEED="${{ inputs.seed || '42' }}"
+          echo "Research started: $(date -u +%FT%TZ); days=$DAYS; seed=$SEED; runner=$(uname -a)"
+          timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx --seed "$SEED"
           echo "Research command finished: $(date -u +%FT%TZ)"
       - name: Upload versioned research run
         if: always()
