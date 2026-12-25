@@ -29,9 +29,11 @@
       ]);
       $('model').textContent = status.modelStatus === 'observation_active'
         ? 'Подключена'
-        : status.modelStatus === 'deployed_waiting_for_first_inference'
-          ? 'Подключена · запуск ожидается'
-          : 'Не подключена';
+        : status.modelStatus === 'observation_stale'
+          ? 'Подключена · наблюдение устарело'
+          : status.modelStatus === 'deployed_waiting_for_first_inference'
+            ? 'Подключена · запуск ожидается'
+            : 'Не подключена';
       $('trained').textContent = status.lastCycleAt
         ? new Date(status.lastCycleAt).toLocaleString()
         : '—';
@@ -42,6 +44,7 @@
         : '—';
       const inferenceLabels = {
         observation_active: 'Активен',
+        observation_stale: 'Устарело · требуется проверка цикла',
         data_collection_active: 'Ожидает первого наблюдения',
         cycle_failed: 'Нет нового результата · ошибка цикла',
         awaiting_first_successful_cycle: 'Ожидание запуска',
