@@ -1,10 +1,17 @@
 import numpy as np
 import pytest
 
+gym = pytest.importorskip("gymnasium")
+from gymnasium.utils.env_checker import check_env
 
 from neurogram.rl_research import GramPaperTradingEnv
 
-pytest.importorskip("gymnasium")
+
+def test_ppo_environment_passes_gymnasium_checker():
+    features = np.zeros((12, 3), dtype=np.float32)
+    closes = np.linspace(100.0, 106.0, num=12)
+    env = GramPaperTradingEnv(features, closes, episode_steps=5)
+    check_env(env, skip_render_check=True)
 
 
 def test_ppo_environment_is_paper_only_and_charges_turnover():
