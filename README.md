@@ -48,6 +48,20 @@ neurogram report
 - `miniapp/` — Telegram Mini App.
 - `docs/` — архитектура и политика обучения.
 
+## Experimental PPO research (isolated, optional)
+
+An experimental Gymnasium/PPO module is available separately from the production GRU observation path. It is restricted to GRAMUSDT 15m and uses a 1x-exposure long/flat/short simulator with explicit per-side fees and slippage. It has no exchange client, wallet, API keys, order routing, or TGCloud deployment path.
+
+Install the optional dependencies and prepare a closed-candle CSV from the existing OKX data command:
+
+```bash
+pip install -e ".[rl]"
+neurogram data download --days 190 --source okx
+neurogram ppo-research --data data/gramusdt_15m.csv --timesteps 50000 --seed 42
+```
+
+The PPO experiment trains on the first chronological 70%, validates on the following 15%, and excludes the final 15% before feature engineering because the historical holdout is retired. The scaler is fit on training rows only. Validation is an exploratory paper metric, not a promotion gate. Use multiple seeds and prospective paper-forward evidence before drawing conclusions. PPO is not enabled by default and is never loaded by TGCloud.
+
 ## Развёртывание
 
 Для автоматического деплоя откройте @BotFather → бот → Serverless → CLI Access, получите CLI access token и сохраните его в GitHub repository secret с именем `TGCLOUD_TOKEN`. Workflow `.github/workflows/deploy-tgcloud.yml` затем публикует Mini App, модули и расписание, применяет только безопасные аддитивные миграции и запускает smoke-test. До добавления секрета деплой пропускается. Наличие файлов в GitHub само по себе не означает, что приложение уже развёрнуто.
