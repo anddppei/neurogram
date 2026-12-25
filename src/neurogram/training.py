@@ -598,6 +598,8 @@ def _export_compact_candidate(
         "probability_correction": "inverse_class_weight_prior_correction",
         "observation_threshold": float(cfg["evaluation"]["probability_threshold"]),
         "threshold_is_validated": False,
+        "threshold_scope": "fixed_config_threshold_not_selected_for_compact_candidate",
+        "threshold_transfer_policy": "never_inherit_full_context_validation_threshold",
         "training": {
             "method": "pre_registered_compact_gru16_base_15m_refit",
             "fixed_epochs": fixed_epochs,
@@ -649,6 +651,8 @@ def _export_compact_candidate(
         "training_cutoff": str(times[val_end - 1]),
         "historical_holdout_used": False,
         "threshold_is_validated": False,
+        "threshold_scope": "fixed_config_threshold_not_selected_for_compact_candidate",
+        "threshold_transfer_policy": "never_inherit_full_context_validation_threshold",
         "source_data_sha256": source_digest,
         "forecast_creation_enabled": False,
         "real_orders_enabled": False,
@@ -830,6 +834,16 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     close_frame = pd.DataFrame({"close": closes})
     threshold_selection = _select_validation_threshold(
         close_frame, val_inference_indices, val_prob, fee, slippage, horizon)
+    # This threshold belongs only to the reference GRU trained on the complete
+    # fusion + multi-timeframe feature matrix. It must never be copied to the
+    # separately refitted compact 17-feature candidate.
+    threshold_selection["model_scope"] = {
+        "architecture": "reference_gru",
+        "hidden_size": int(cfg["training"]["hidden_size"]),
+        "feature_count": int(x_raw.shape[1]),
+        "feature_scope": "full_fusion_and_multi_timeframe",
+        "transferable_to_compact_candidate": False,
+    }
     selected_threshold = threshold_selection["selected_threshold"]
     if selected_threshold is None:
         blocked_metrics = {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
