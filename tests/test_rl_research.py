@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-gym = pytest.importorskip("gymnasium")
+pytest.importorskip("gymnasium")
 from gymnasium.utils.env_checker import check_env
 
 from neurogram.rl_research import GramPaperTradingEnv
