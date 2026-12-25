@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:tgcloud": "node --check tgcloud/schema.js && node --check tgcloud/lib/okx.js && node --check tgcloud/lib/gru.js && node --check tgcloud/lib/shadowStore.js && node --check tgcloud/tasks/gramResearch.js && node --check tgcloud/endpoints/getStatus.js && node --check tgcloud/endpoints/getShadowMetrics.js && node --check tgcloud/handlers/message.js",
+    "check:tgcloud": "node --check tgcloud/schema.js && node --check tgcloud/lib/okx.js && node --check tgcloud/lib/gru.js && node --check tgcloud/lib/features.js && node --check tgcloud/lib/candidate.js && node --check tgcloud/lib/shadowStore.js && node --check tgcloud/tasks/gramResearch.js && node --check tgcloud/endpoints/getStatus.js && node --check tgcloud/endpoints/getShadowMetrics.js && node --check tgcloud/handlers/message.js",
     "test:tgcloud": "node --test tests/tgcloud.test.mjs"
   },
   "devDependencies": {
