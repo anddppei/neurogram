@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { fetchClosedCandles } from '../tgcloud/lib/okx.js';
 import { gruForward, probabilityUp } from '../tgcloud/lib/gru.js';
@@ -239,4 +241,22 @@ test('compact candidate inference is research-only and cannot enable forecasts o
   assert.equal(result.realOrdersEnabled, false);
   assert.ok(Number.isFinite(result.probabilityUp));
   assert.ok(result.probabilityUp > 0.5);
+});
+
+
+test('base_15m feature builder matches an actual OKX GRAMUSDT candle reference', () => {
+  const encoded = readFileSync(new URL('./fixtures/real-candle-parity-2026-12-25.json.gz.b64', import.meta.url), 'utf8').trim();
+  const fixture = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
+  const candles = fixture.candles_milli_price.map(([open, high, low, close, volume]) => ({
+    open: open / 1000, high: high / 1000, low: low / 1000,
+    close: close / 1000, volume,
+  }));
+  const rows = buildBase15mFeatures(candles, baseFeatureNames);
+  assert.ok(rows.length >= 64, 'real-candle history must yield a full model sequence');
+  const actual = rows.at(-1);
+  assert.equal(actual.length, baseFeatureNames.length);
+  for (let column = 0; column < baseFeatureNames.length; column += 1) {
+    assert.ok(Math.abs(actual[column] - fixture.expected_last_feature_row[column]) < 1e-6,
+      `real-candle feature parity mismatch for ${baseFeatureNames[column]}: ${actual[column]} vs ${fixture.expected_last_feature_row[column]}`);
+  }
 });
