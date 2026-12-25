@@ -60,3 +60,51 @@ def test_cost_aware_labels_support_short_moves():
                          min_net_edge=0.0005)
     assert labels.iloc[0] == 0
     assert pd.isna(labels.iloc[-1])
+
+
+def test_probability_quality_metrics_report_calibration_and_proper_scores():
+    from neurogram.evaluation import classification_metrics
+
+    metrics = classification_metrics(
+        [0, 0, 1, 1], [0.1, 0.4, 0.6, 0.9], calibration_bins=10
+    )
+    assert metrics["accuracy"] == 1.0
+    assert metrics["brier_score"] == pytest.approx(0.085)
+    assert metrics["log_loss"] == pytest.approx(
+        -(2 * __import__("math").log(0.9) + 2 * __import__("math").log(0.6)) / 4
+    )
+    assert metrics["expected_calibration_error"] == pytest.approx(0.25)
+    assert metrics["calibration_bin_count"] == 10
+    assert sum(item["count"] for item in metrics["calibration_bins"]) == 4
+
+
+def test_probability_quality_metrics_do_not_conflate_accuracy_with_calibration():
+    from neurogram.evaluation import classification_metrics
+
+    metrics = classification_metrics(
+        [0, 1, 0, 1], [0.9, 0.9, 0.1, 0.1], calibration_bins=5
+    )
+    assert metrics["accuracy"] == 0.5
+    assert metrics["brier_score"] == pytest.approx(0.41)
+    assert metrics["expected_calibration_error"] == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize(
+    "labels,probabilities,bins",
+    [
+        ([0, 1], [0.2], 10),
+        ([[0], [1]], [0.2, 0.8], 10),
+        ([0, 2], [0.2, 0.8], 10),
+        ([0, 1], [0.2, float("nan")], 10),
+        ([0, 1], [-0.1, 0.8], 10),
+        ([0, 1], [0.2, 1.1], 10),
+        ([0, 1], [0.2, 0.8], 0),
+        ([0, 1], [0.2, 0.8], True),
+        ([], [], 10),
+    ],
+)
+def test_probability_quality_metrics_reject_invalid_inputs(labels, probabilities, bins):
+    from neurogram.evaluation import classification_metrics
+
+    with pytest.raises(ValueError):
+        classification_metrics(labels, probabilities, calibration_bins=bins)
