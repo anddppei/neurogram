@@ -23,6 +23,8 @@ def main():
     run.add_argument("--days", type=int, default=190)
     run.add_argument("--source", choices=("okx",), default="okx")
     run.add_argument("--runs-dir", default="artifacts/runs")
+    run.add_argument("--seed", type=int, default=None,
+                     help="Override the configured training seed for reproducible comparisons")
     report = sub.add_parser("report")
     report.add_argument("--input", default="artifacts/current/experiment.json")
     args = parser.parse_args()
@@ -36,7 +38,9 @@ def main():
         result = train_experiment(args.data, output_dir=args.output)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "run":
-        result = run_research(days=args.days, runs_dir=args.runs_dir, source=args.source)
+        result = run_research(
+            days=args.days, runs_dir=args.runs_dir, source=args.source, seed=args.seed
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         path = Path(args.input)
