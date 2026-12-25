@@ -156,14 +156,46 @@ function zeroCandidate() {
   };
 }
 
-test('base_15m feature builder emits ordered, finite causal rows', () => {
+test('base_15m feature builder matches Python golden fixture', () => {
   const features = buildBase15mFeatures(syntheticCandles(), baseFeatureNames);
   assert.ok(features.length >= 64);
   assert.equal(features.at(-1).length, baseFeatureNames.length);
   assert.ok(features.every((row) => row.every(Number.isFinite)));
+  const expectedTail = [
+    [-0.0005808881841057323, -0.004063864416128604, 0.0059422258282531,
+      -0.002342867020286743, 0.001205068790098851, 0.014170153024892107,
+      0.607960239696614, 0.018038831824849597, 0.001790319986494166,
+      0.004395013138902115, -0.0005810569650120035, 0.0015705569642076665,
+      -0.840952216409923, 0.27020555167179755, 0.4106148691701957,
+      1.9506271413856504, 0.9458787493344608],
+    [-0.00011685464940847101, -0.0028538090127359084, 0.002712669971143722,
+      -0.001968526613559951, 0.000989059732589448, 0.013493162385195712,
+      0.6039418218969478, 0.018040939992567426, 0.0017572713038548826,
+      0.004416378332782411, -0.00011686147744494559, 0.0014051902676836796,
+      -0.507090812059353, 0.14317404449690463, 0.34513614544876875,
+      1.934532812779887, 0.4826161327631624],
+    [0.0004109083448293749, -0.0012387000229159284, 0.00023196060211416736,
+      -0.001247130434581023, 0.001272905668957991, 0.013356854246354022,
+      0.613612042663151, 0.01803352986465931, 0.0016829414438409216,
+      0.004387422540138353, 0.00041082394511502275, 0.0012211206244097832,
+      -0.13154177811983275, 0.014127454372579656, 0.36085808924167107,
+      1.9091965880876651, 0.04748928923919438],
+  ];
+  for (let row = 0; row < expectedTail.length; row += 1) {
+    for (let column = 0; column < baseFeatureNames.length; column += 1) {
+      assert.ok(Math.abs(features.at(-3 + row)[column] - expectedTail[row][column]) < 1e-9,
+        `feature parity mismatch at tail row ${row}, column ${column}`);
+    }
+  }
   const sequence = prepareCompactSequence(syntheticCandles(), zeroCandidate());
   assert.equal(sequence.length, 64);
   assert.equal(sequence[0].length, baseFeatureNames.length);
+});
+
+test('base feature builder rejects missing volume rather than coercing it to zero', () => {
+  const candles = syntheticCandles();
+  candles.at(-1).volume = null;
+  assert.throws(() => buildBase15mFeatures(candles, baseFeatureNames), /all five OHLCV/);
 });
 
 test('compact candidate inference is research-only and cannot enable forecasts or orders', () => {
