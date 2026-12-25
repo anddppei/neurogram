@@ -30,12 +30,20 @@ The current GRU-16 comparison is an internal research diagnostic, not a deployed
 
 ## Deploy and migrate
 
-1. Enable Telegram Serverless for the bot in @BotFather and obtain the TGCloud CLI access token from the Serverless menu. This token is distinct from the Telegram Bot API token; never paste it into chat or commit it.
-2. Authenticate the local TGCloud CLI and verify the linked bot/project before deployment.
-3. Run `npx tgcloud status` and review `npx tgcloud diff`.
-4. Run `npx tgcloud push` to deploy modules and the 15-minute schedule.
-5. Run `npx tgcloud migrate`, review the additive tables and indexes, and explicitly apply the migration.
-6. Run `npx tgcloud run tasks/gramResearch '{}'` and inspect the returned cycle summary.
-7. Run `npx tgcloud tasks` and `npx tgcloud status` to verify the schedule is present and the deployment is synchronized.
+### GitHub Actions deployment (recommended)
+
+1. Enable Telegram Serverless for the bot in @BotFather → select the bot → Serverless.
+2. In the Serverless menu, open CLI Access and create/copy the TGCloud CLI access token. This is distinct from the Telegram Bot API token. Never paste it into chat or commit it.
+3. In GitHub, open this repository → Settings → Secrets and variables → Actions → New repository secret. Name it exactly `TGCLOUD_TOKEN` and paste the CLI access token as its value.
+4. The prepared GitHub Actions workflow deploys TGCloud modules, Mini App files and the 15-minute schedule, applies safe additive schema changes, runs one OKX ingestion smoke test, and prints task/schedule status on the next relevant push. You can also start it manually from Actions → Deploy TGCloud → Run workflow.
+
+### Local CLI alternative
+
+1. Authenticate with `npx tgcloud login` and verify the linked bot/project.
+2. Run `npx tgcloud status` and review `npx tgcloud diff`.
+3. Run `npx tgcloud push` to deploy modules and the 15-minute schedule.
+4. Run `npx tgcloud migrate --safe` to apply safe additive tables and indexes.
+5. Run `npx tgcloud run tasks/gramResearch '{}'` and inspect the returned cycle summary.
+6. Run `npx tgcloud tasks` and `npx tgcloud status` to verify the schedule and deployment.
 
 The GitHub repository currently contains the code only. A successful GitHub CI run does not mean TGCloud deployment, migration, or scheduled execution has occurred.
