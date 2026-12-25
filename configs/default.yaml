@@ -24,6 +24,9 @@ training:
   epochs: 40
   learning_rate: 0.001
   hidden_size: 64
+  model_dropout: 0.20
+  weight_decay: 0.01
+  logistic_c: 1.0
   patience: 7
   walk_forward_splits: 3
   walk_forward_min_train_fraction: 0.5
