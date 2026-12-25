@@ -23,9 +23,9 @@
   async function refresh() {
     $('message').textContent = 'Получаем состояние NEUROGRAM…';
     try {
-      const [status, metrics] = await Promise.all([
+      const [status, paperMetrics] = await Promise.all([
         callEndpoint('getStatus'),
-        callEndpoint('getShadowMetrics'),
+        callEndpoint('getPaperForwardMetrics'),
       ]);
       $('model').textContent = status.modelStatus === 'observation_active'
         ? 'Подключена'
@@ -69,9 +69,20 @@
       $('health').textContent = inferenceLabels[status.status] || 'Неизвестно';
       $('collection').textContent = collectionLabels[status.collectionStatus] || 'Неизвестно';
       $('candles').textContent = String(status.candleCount ?? 0);
-      $('forecasts').textContent = String(metrics.settledForecasts ?? 0);
-      $('profit-factor').textContent = ratio(metrics.netProfitFactor);
-      $('net-return').textContent = percent(metrics.compoundedNetReturn);
+      const paperModel = (paperMetrics.models || []).find(
+        (item) => item.modelSha256 === status.lastInference?.modelSha256,
+      );
+      $('settled-observations').textContent = String(paperModel?.settledObservations ?? 0);
+      $('pending-observations').textContent = String(paperModel?.pendingObservations ?? 0);
+      $('directional-trades').textContent = String(paperModel?.directionalTrades ?? 0);
+      $('abstained-observations').textContent = String(paperModel?.abstainedObservations ?? 0);
+      $('net-win-rate').textContent = percent(paperModel?.netWinRate);
+      $('profit-factor').textContent = ratio(paperModel?.netProfitFactor);
+      $('mean-net-return').textContent = percent(paperModel?.meanNetReturn);
+      $('net-return-sum').textContent = percent(paperModel?.netReturnSum);
+      if (paperMetrics.status !== 'observational_only' || paperMetrics.realOrdersEnabled !== false) {
+        throw new Error('Paper-forward metrics safety contract mismatch');
+      }
       $('message').textContent = status.message || 'Состояние обновлено.';
     } catch (error) {
       $('model').textContent = 'Нет данных';
