@@ -493,6 +493,157 @@ def _validate_candles(frame: pd.DataFrame) -> None:
         raise ValueError("Candle history must be continuous at the 15m interval")
 
 
+
+
+def _export_compact_candidate(
+    features: pd.DataFrame, y: np.ndarray, times: np.ndarray,
+    val_end: int, seq_len: int, horizon: int, cfg: dict,
+    complexity_comparison: dict, output_dir: Path, candles_path: str,
+) -> dict:
+    """Refit a dedicated compact base_15m model without touching retired holdout."""
+    import hashlib
+
+    compact = complexity_comparison.get("variants", {}).get("compact_gru_16", {})
+    fold_epochs = [
+        int(fold["best_epoch"]) for fold in compact.get("folds", [])
+        if int(fold.get("best_epoch", 0)) > 0
+    ]
+    if compact.get("fold_count", 0) < 2 or len(fold_epochs) < 2:
+        raise RuntimeError("Compact GRU export requires at least two completed walk-forward folds")
+    fixed_epochs = max(1, int(np.median(np.asarray(fold_epochs, dtype=int))))
+
+    base_columns = _feature_variant_columns(list(features.columns))["base_15m"]
+    if not base_columns:
+        raise RuntimeError("Compact GRU export has no base_15m features")
+    x_raw = features.loc[:, base_columns].to_numpy(dtype=np.float32)
+    eligible = np.flatnonzero(np.isfinite(y))
+    targets = eligible[(eligible >= seq_len - 1) & (eligible < val_end - horizon)]
+    if len(targets) < 100:
+        raise RuntimeError("Compact GRU export has too few pre-holdout labeled targets")
+
+    # The scaler sees only causal feature rows before the holdout boundary.
+    scaler = StandardScaler().fit(x_raw[:val_end])
+    x_scaled = scaler.transform(x_raw).astype(np.float32)
+    sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in targets])
+    labels = y[targets].astype(np.int64)
+    counts = np.bincount(labels, minlength=2).astype(float)
+    if (counts == 0).any():
+        raise RuntimeError("Compact GRU export requires both classes in pre-holdout labels")
+    class_weights = counts.sum() / counts
+    class_weights = class_weights / class_weights.mean()
+
+    settings = {"hidden_size": 16, "model_dropout": 0.35, "weight_decay": 0.05}
+    _seed_everything(int(cfg["training"]["seed"]) + 1600)
+    model = GRAMGRU(
+        x_scaled.shape[1], settings["hidden_size"],
+        dropout=settings["model_dropout"],
+    )
+    loader = DataLoader(
+        TensorDataset(torch.from_numpy(sequences), torch.from_numpy(labels)),
+        batch_size=int(cfg["training"]["batch_size"]), shuffle=True,
+    )
+    criterion = nn.CrossEntropyLoss(
+        weight=torch.tensor(class_weights, dtype=torch.float32)
+    )
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=float(cfg["training"]["learning_rate"]),
+        weight_decay=settings["weight_decay"],
+    )
+    for _ in range(fixed_epochs):
+        model.train()
+        for batch_x, batch_y in loader:
+            optimizer.zero_grad(set_to_none=True)
+            loss = criterion(model(batch_x), batch_y)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+    model.eval()
+    state = model.state_dict()
+
+    def tensor_values(name: str) -> list[float]:
+        return state[name].detach().cpu().to(torch.float64).numpy().reshape(-1).tolist()
+
+    source_digest = hashlib.sha256(Path(candles_path).read_bytes()).hexdigest()
+    candidate = {
+        "format": "neurogram.compact-gru16.v1",
+        "symbol": "GRAMUSDT",
+        "interval": "15m",
+        "paper_only": True,
+        "architecture": {
+            "type": "torch.nn.GRU",
+            "num_layers": 1,
+            "bidirectional": False,
+            "batch_first": True,
+            "input_size": int(x_scaled.shape[1]),
+            "hidden_size": 16,
+            "gate_order": ["reset", "update", "new"],
+            "dropout_eval": 0.0,
+        },
+        "sequence_length": int(seq_len),
+        "horizon_bars": int(horizon),
+        "feature_names": base_columns,
+        "scaler": {
+            "mean": scaler.mean_.astype(float).tolist(),
+            "scale": scaler.scale_.astype(float).tolist(),
+        },
+        "class_weights": class_weights.astype(float).tolist(),
+        "probability_correction": "inverse_class_weight_prior_correction",
+        "observation_threshold": float(cfg["evaluation"]["probability_threshold"]),
+        "threshold_is_validated": False,
+        "training": {
+            "method": "pre_registered_compact_gru16_base_15m_refit",
+            "fixed_epochs": fixed_epochs,
+            "epoch_policy": "median_best_epoch_from_compact_gru16_walk_forward_folds",
+            "fold_best_epochs": fold_epochs,
+            "target_count": int(len(targets)),
+            "target_start_index": int(targets.min()),
+            "target_end_index": int(targets.max()),
+            "input_data_end_index_exclusive": int(val_end),
+            "input_data_cutoff": str(times[val_end - 1]),
+            "last_labeled_target_time": str(times[targets.max()]),
+            "historical_holdout_used": False,
+            "optimizer": "AdamW",
+            "learning_rate": float(cfg["training"]["learning_rate"]),
+            "weight_decay": settings["weight_decay"],
+            "dropout": settings["model_dropout"],
+            "seed": int(cfg["training"]["seed"]) + 1600,
+        },
+        "source_data_sha256": source_digest,
+        "code_sha": __import__("os").environ.get("GITHUB_SHA"),
+        "weights": {
+            "weight_ih_l0": tensor_values("gru.weight_ih_l0"),
+            "weight_hh_l0": tensor_values("gru.weight_hh_l0"),
+            "bias_ih_l0": tensor_values("gru.bias_ih_l0"),
+            "bias_hh_l0": tensor_values("gru.bias_hh_l0"),
+            "head_weight": tensor_values("head.weight"),
+            "head_bias": tensor_values("head.bias"),
+        },
+        "activation_state": "candidate_export_only_parity_not_yet_verified",
+        "forecast_creation_enabled": False,
+        "real_orders_enabled": False,
+    }
+    output_dir.mkdir(parents=True, exist_ok=True)
+    artifact_path = output_dir / "compact_gru16_candidate.json"
+    artifact_path.write_text(json.dumps(candidate, indent=2), encoding="utf-8")
+    return {
+        "status": "exported_candidate_not_activated",
+        "artifact": artifact_path.name,
+        "feature_count": len(base_columns),
+        "feature_names": base_columns,
+        "sequence_length": int(seq_len),
+        "hidden_size": 16,
+        "fixed_epochs": fixed_epochs,
+        "fold_best_epochs": fold_epochs,
+        "training_targets": int(len(targets)),
+        "training_cutoff": str(times[val_end - 1]),
+        "historical_holdout_used": False,
+        "threshold_is_validated": False,
+        "source_data_sha256": source_digest,
+        "forecast_creation_enabled": False,
+        "real_orders_enabled": False,
+    }
+
+
 def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
                      config_path: str = "configs/default.yaml",
                      output_dir: str = "artifacts/current",
@@ -564,6 +715,10 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         features, y, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
         float(cfg["evaluation"]["slippage_rate_per_side"]),
+    )
+    compact_candidate_export = _export_compact_candidate(
+        features, y, times, val_end, seq_len, horizon, cfg,
+        model_complexity_comparison, Path(output_dir), candles_path,
     )
     # Keep the legacy walk_forward field stable for existing report consumers.
     walk_forward = feature_variant_comparison["variants"].get(
@@ -717,6 +872,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         "walk_forward": walk_forward,
         "feature_variant_comparison": feature_variant_comparison,
         "model_complexity_comparison": model_complexity_comparison,
+        "compact_candidate_export": compact_candidate_export,
         "candidate_gate": candidate_gate,
         "split_indices": {"train_end": train_end, "validation_end": val_end},
         "sample_counts": {"train_labeled": len(train_targets),
