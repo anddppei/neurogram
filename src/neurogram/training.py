@@ -498,7 +498,7 @@ def _validate_candles(frame: pd.DataFrame) -> None:
 def _export_compact_candidate(
     features: pd.DataFrame, y: np.ndarray, times: np.ndarray,
     val_end: int, seq_len: int, horizon: int, cfg: dict,
-    complexity_comparison: dict, output_dir: Path, candles_path: str,
+    complexity_comparison: dict, output_dir: Path,
 ) -> dict:
     """Refit a dedicated compact base_15m model without touching retired holdout."""
     import hashlib
@@ -727,7 +727,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     )
     compact_candidate_export = _export_compact_candidate(
         features, y, times, val_end, seq_len, horizon, cfg,
-        model_complexity_comparison, Path(output_dir), candles_path,
+        model_complexity_comparison, Path(output_dir),
     )
     # Keep the legacy walk_forward field stable for existing report consumers.
     walk_forward = feature_variant_comparison["variants"].get(
