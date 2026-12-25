@@ -8,7 +8,7 @@ Each event records:
 - proposed action, agent outputs, independent risk-gate result, final action and explanation;
 - paper-only execution mode, timestamp, previous event hash and event hash.
 
-The hash chain detects modified, removed, reordered, or inserted events during verification. SQLite triggers reject ordinary UPDATE and DELETE operations. This is tamper-evident audit logging, not cryptographic proof against an administrator who can replace the database and recompute the entire chain. Back up the journal and its hash checkpoints outside the host for stronger evidence.
+The hash chain detects modified events, interior removals, reordering, and insertions during verification. SQLite triggers reject ordinary UPDATE and DELETE operations. A truncated suffix cannot be detected from the remaining local chain alone: periodically export and independently retain the latest event hash (and sequence number) as a trusted external checkpoint. This is tamper-evident audit logging, not cryptographic proof against an administrator who can replace the database and recompute the entire chain. Back up the journal and its hash checkpoints outside the host for stronger evidence.
 
 The module deliberately has no exchange, wallet, credential, or order-routing interface. It rejects secret-like field names and hard-codes GRAMUSDT / 15m / paper-only metadata. It is not connected to TGCloud or the live observation cycle yet; integration requires a separate reviewed change.
 
