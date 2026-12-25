@@ -34,6 +34,8 @@ jobs:
         if: ${{ env.TGCLOUD_TOKEN != '' }}
         run: |
           set -euo pipefail
+          npm install --no-audit --no-fund
+          npx tgcloud fetch
           ARTIFACT_ZIP=/tmp/neurogram-candidate.zip
           curl -fsSL -L \
             -H "Authorization: Bearer ${GH_TOKEN}" \
@@ -63,9 +65,7 @@ jobs:
           Path('tgcloud/lib/candidateModel.js').write_text(module)
           print(f'Verified and staged GRU-16 candidate {actual}')
           PY
-          npm install --no-audit --no-fund
           node --check tgcloud/lib/candidateModel.js
-          npx tgcloud fetch
           npx tgcloud status
           npx tgcloud push
           npx tgcloud migrate --safe
