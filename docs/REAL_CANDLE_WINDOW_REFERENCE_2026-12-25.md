@@ -44,3 +44,14 @@ The rising window produces a lower corrected upward probability than the falling
 ## Remaining gate
 
 This is a Python-side reference only. The repository still needs a committed deterministic actual-candle fixture and an automated JavaScript-vs-Python comparison covering all 17 features, normalized 64-step sequences, logits, raw probabilities, and corrected probabilities. In particular, the JavaScript feature builder has not yet been verified against these four real windows. Forecast creation remains disabled, Champion remains unassigned, and real orders remain disabled.
+
+
+## Direction-class semantics audit
+
+A source review checked the apparent rising/falling inversion before considering any signal changes:
+
+- `src/neurogram/dataset.py::make_labels` assigns class `1` only when the forward close return exceeds the positive hurdle (up); class `0` is assigned only below the negative hurdle (down); neutral observations remain unlabeled.
+- The compact inference head returns logits in the same `[down, up]` order, and `tgcloud/lib/candidate.js` computes softmax probability from logit index 1 as `rawProbabilityUp`.
+- The inverse-class-weight prior correction uses class-weight index 0 for down and index 1 for up, matching the training label order.
+
+No class-order inversion was found in the reviewed label, export, and inference paths. Therefore, do not invert the model output or change the trading direction mapping to make these four examples look intuitive. The observed regime response remains a model-quality warning requiring broader, pre-registered diagnostics and prospective paper evidence. This audit does not establish full end-to-end feature parity; the JavaScript feature builder still needs comparison against real-candle Python references.
