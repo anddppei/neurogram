@@ -102,7 +102,12 @@ export function buildBase15mFeatures(candles, featureNames) {
   }
   const open = [], high = [], low = [], close = [], volume = [];
   for (const candle of candles) {
-    const values = ['open', 'high', 'low', 'close', 'volume'].map((key) => Number(candle?.[key]));
+    const raw = ['open', 'high', 'low', 'close', 'volume'].map((key) => candle?.[key]);
+    if (raw.some((value) => value === null || value === undefined
+        || (typeof value === 'string' && value.trim() === ''))) {
+      throw new TypeError('every candle must contain all five OHLCV values');
+    }
+    const values = raw.map(Number);
     if (!values.every(Number.isFinite)
         || values.slice(0, 4).some((value) => value <= 0) || values[4] < 0) {
       throw new TypeError('every candle must contain finite, valid OHLCV values');
