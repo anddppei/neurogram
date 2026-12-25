@@ -308,3 +308,53 @@ test('actual exported GRU candidate matches PyTorch on a real OKX GRAMUSDT windo
   assert.equal(actual.realOrdersEnabled, false);
   assert.equal(actual.state, 'research_inference_only');
 });
+
+
+test('new GRU-16 candidate e3df98 matches PyTorch end-to-end on real GRAMUSDT 15m candles', () => {
+  const encoded = readFileSync(new URL('./fixtures/new-candidate-end-to-end-2026-12-25.json.gz.b64', import.meta.url), 'utf8').trim();
+  const fixture = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
+  const decodeFloat32 = (value) => {
+    const bytes = Buffer.from(value, 'base64');
+    assert.equal(bytes.length % 4, 0, 'float32 fixture byte length must be aligned');
+    return Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readFloatLE(index * 4));
+  };
+
+  assert.equal(fixture.candidate_sha256,
+    'e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e');
+  assert.equal(fixture.symbol, 'GRAMUSDT');
+  assert.equal(fixture.interval, '15m');
+  assert.equal(fixture.candles_count, 100);
+
+  const candidate = {
+    ...fixture.candidate,
+    scaler: {
+      mean: decodeFloat32(fixture.candidate.scaler.mean),
+      scale: decodeFloat32(fixture.candidate.scaler.scale),
+    },
+    weights: Object.fromEntries(
+      Object.entries(fixture.candidate.weights).map(([name, values]) => [name, decodeFloat32(values)]),
+    ),
+  };
+  const candleValues = decodeFloat32(fixture.candles_ohlcv_f32);
+  assert.equal(candleValues.length, fixture.candles_count * 5);
+  const candles = Array.from({ length: fixture.candles_count }, (_, index) => {
+    const [open, high, low, close, volume] = candleValues.slice(index * 5, index * 5 + 5);
+    return { open, high, low, close, volume };
+  });
+
+  const actual = inferCompactCandidate(candles, candidate);
+  for (let index = 0; index < 2; index += 1) {
+    assert.ok(Math.abs(actual.logits[index] - fixture.expected_logits[index]) < fixture.tolerance_logits,
+      `new candidate logit ${index} differs from PyTorch reference`);
+  }
+  assert.ok(Math.abs(actual.rawProbabilityUp - fixture.expected_raw_probability_up)
+    < fixture.tolerance_probability, 'new candidate raw probability differs from PyTorch reference');
+  assert.ok(Math.abs(actual.probabilityUp - fixture.expected_probability_up)
+    < fixture.tolerance_probability, 'new candidate corrected probability differs from PyTorch reference');
+  assert.equal(actual.symbol, 'GRAMUSDT');
+  assert.equal(actual.interval, '15m');
+  assert.equal(actual.thresholdIsValidated, false);
+  assert.equal(actual.forecastCreationEnabled, false);
+  assert.equal(actual.realOrdersEnabled, false);
+  assert.equal(actual.state, 'research_inference_only');
+});
