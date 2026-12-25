@@ -300,3 +300,72 @@ def test_model_complexity_comparison_uses_only_base_features_and_fixed_folds():
         assert variant["feature_names"] == ["return_1", "math_volatility"]
         assert all(fold["gru"]["paper_fixed_threshold"]["trades"] >= 0
                    for fold in variant["folds"])
+
+
+
+def test_compact_candidate_export_uses_only_pre_holdout_base_features(tmp_path):
+    import json
+    from neurogram.training import _export_compact_candidate
+
+    rows = 160
+    rng = np.random.default_rng(23)
+    features = pd.DataFrame({
+        "return_1": rng.normal(0, 0.01, rows),
+        "math_realized_vol_16": rng.uniform(0.001, 0.02, rows),
+        "news_sentiment_4h": rng.normal(size=rows),
+        "technical_score": rng.normal(size=rows),
+        "mtf_1H_return_1": rng.normal(size=rows),
+    })
+    labels = np.where(np.arange(rows) % 2 == 0, 1.0, 0.0)
+    labels[::9] = np.nan
+    times = pd.date_range("2026-01-01", periods=rows, freq="15min", tz="UTC").astype(str).to_numpy()
+    source = tmp_path / "gramusdt.csv"
+    source.write_text("open_time,close\n2026-01-01T00:00:00Z,1\n", encoding="utf-8")
+    config = {
+        "training": {
+            "sequence_length": 8, "batch_size": 32, "learning_rate": 0.001,
+            "seed": 17,
+        },
+        "evaluation": {"probability_threshold": 0.60},
+    }
+    comparison = {
+        "variants": {
+            "compact_gru_16": {
+                "fold_count": 3,
+                "folds": [{"best_epoch": 2}, {"best_epoch": 4}, {"best_epoch": 3}],
+            }
+        }
+    }
+
+    result = _export_compact_candidate(
+        features, labels, times, val_end=120, seq_len=8, horizon=2,
+        cfg=config, complexity_comparison=comparison,
+        output_dir=tmp_path / "out", candles_path=str(source),
+    )
+    candidate = json.loads((tmp_path / "out" / "compact_gru16_candidate.json").read_text())
+
+    assert result["status"] == "exported_candidate_not_activated"
+    assert result["fixed_epochs"] == 3
+    assert result["historical_holdout_used"] is False
+    assert candidate["feature_names"] == ["return_1", "math_realized_vol_16"]
+    assert candidate["training"]["input_data_end_index_exclusive"] == 120
+    assert candidate["training"]["target_end_index"] < 118
+    assert candidate["activation_state"] == "candidate_export_only_parity_not_yet_verified"
+    assert candidate["forecast_creation_enabled"] is False
+    assert candidate["real_orders_enabled"] is False
+    assert len(candidate["weights"]["weight_ih_l0"]) == 3 * 16 * 2
+
+
+def test_compact_candidate_export_requires_multiple_walk_forward_folds(tmp_path):
+    import pytest
+    from neurogram.training import _export_compact_candidate
+
+    with pytest.raises(RuntimeError, match="at least two"):
+        _export_compact_candidate(
+            pd.DataFrame({"return_1": np.ones(100)}),
+            np.tile([0.0, 1.0], 50),
+            np.arange(100).astype(str), val_end=80, seq_len=8, horizon=2,
+            cfg={"training": {}, "evaluation": {}},
+            complexity_comparison={"variants": {"compact_gru_16": {"fold_count": 1, "folds": []}}},
+            output_dir=tmp_path, candles_path=str(tmp_path / "missing.csv"),
+        )
