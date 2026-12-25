@@ -32,6 +32,18 @@ export default async function getStatus() {
       : latestRun?.status === 'failed' ? 'collection_cycle_failed' : 'awaiting_first_successful_cycle',
     lastCycleAt: latestRun?.finishedAt?.toISOString?.() ?? null,
     latestClosedCandle: latestRun?.details?.latestClosedCandle ?? null,
+    lastCycle: latestRun ? {
+      status: latestRun.status,
+      finishedAt: latestRun.finishedAt?.toISOString?.() ?? null,
+      candlesFetched: latestRun.details?.candlesFetched ?? null,
+      candlesInserted: latestRun.details?.candlesInserted ?? null,
+      inferenceObservationInserted: latestRun.details?.inferenceObservationInserted ?? null,
+      inferenceObservationId: latestRun.details?.inferenceObservationId ?? null,
+      inferenceMode: latestRun.details?.inferenceMode ?? 'observation_only',
+      error: latestRun.details?.error ?? null,
+      forecastCreation: latestRun.details?.forecastCreation ?? 'disabled',
+      realOrdersEnabled: latestRun.details?.realOrdersEnabled ?? false,
+    } : null,
     candleCount,
     forecastCount,
     modelStatus: observationFresh ? 'observation_active'
