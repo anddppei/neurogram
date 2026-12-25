@@ -6,10 +6,11 @@ export default async function getShadowMetrics() {
   const events = await db.select().from(shadowEvents)
     .where(eq(shadowEvents.eventType, 'settled')).all();
   const forecasts = await db.select().from(shadowForecasts).all();
-  const directional = events
+  const settled = events
     .map((event) => event.payload)
-    .filter((payload) => payload && payload.direction !== 0);
-  const returns = directional.map((item) => Number(item.netReturn));
+    .filter((payload) => payload && payload.direction !== 0)
+    .sort((a, b) => Date.parse(a.entryTime) - Date.parse(b.entryTime));
+  const returns = settled.map((item) => Number(item.netReturn));
   const gains = returns.filter((value) => value > 0).reduce((sum, value) => sum + value, 0);
   const losses = -returns.filter((value) => value < 0).reduce((sum, value) => sum + value, 0);
   let equity = 1;
@@ -29,7 +30,7 @@ export default async function getShadowMetrics() {
     pendingForecasts: forecasts.filter((item) => item.status === 'pending').length,
     directionalTrades: trades,
     directionalHitRate: trades
-      ? directional.filter((item) => item.directionalHit).length / trades
+      ? settled.filter((item) => item.directionalHit).length / trades
       : null,
     netWinRate: trades ? wins / trades : null,
     netProfitFactor: losses > 0 ? gains / losses : null,
