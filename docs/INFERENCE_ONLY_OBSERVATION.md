@@ -38,3 +38,8 @@ The task summary in `system_runs.details` records the model hash, observation ID
 5. Observe prospective outcomes over a separately defined paper-forward period. Do not select thresholds or promote Champion from this observation-only stage.
 
 A successful deployment or a high predicted probability is not evidence of profitability. This stage only verifies runtime execution and begins collecting prospective model observations.
+
+
+## Mini App
+
+The Mini App status view distinguishes an active inference-observation model from an unconnected model. It displays the number of immutable observations and the latest corrected probability-up. The probability is an uncalibrated model output for research display only; it is not a trade signal or an instruction to enter a position.
