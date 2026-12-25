@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -49,25 +50,36 @@ def create_dataset_snapshot(days: int = 190, dataset_dir: str = "artifacts/datas
         raise ValueError("Dataset snapshots are locked to OKX GRAM-USDT-SWAP")
     if days < 1 or days > 3650:
         raise ValueError("days must be between 1 and 3650")
-    root = Path(dataset_dir)
-    root.mkdir(parents=True, exist_ok=False)
+    # Download and validate before claiming the destination. A network or data
+    # validation failure must not leave an empty directory that blocks a retry.
     frames = download_multi_timeframe(days=days, source=source)
     if set(frames) != set(ALLOWED_INTERVALS):
         raise ValueError("Snapshot must contain all seven supported timeframes")
     if len(frames["15m"]) < 1000:
         raise ValueError("Downloaded history has fewer than 1,000 closed candles")
-    files = {}
     for interval in ALLOWED_INTERVALS:
         frame = frames[interval]
         if frame.empty or not frame["open_time"].is_monotonic_increasing or frame["open_time"].duplicated().any():
             raise ValueError("Snapshot timeframe is empty or not strictly chronological: " + interval)
-        path = root / (interval + ".csv")
-        frame.to_csv(path, index=False)
-        files[interval] = {"path": path.name, "sha256": _sha256(path), "candle_count": int(len(frame)), "start": frame["open_time"].iloc[0].isoformat(), "end": frame["open_time"].iloc[-1].isoformat()}
-    combined = "".join(key + ":" + files[key]["sha256"] for key in ALLOWED_INTERVALS)
-    manifest = {"schema_version": 1, "created_at": datetime.now(UTC).isoformat(), "symbol": "GRAMUSDT", "interval": "15m", "source": source, "source_instrument": "GRAM-USDT-SWAP", "requested_days": int(days), "files": files, "snapshot_sha256": hashlib.sha256(combined.encode()).hexdigest()}
-    (root / "snapshot_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return manifest
+
+    root = Path(dataset_dir)
+    root.mkdir(parents=True, exist_ok=False)
+    try:
+        files = {}
+        for interval in ALLOWED_INTERVALS:
+            frame = frames[interval]
+            path = root / (interval + ".csv")
+            frame.to_csv(path, index=False)
+            files[interval] = {"path": path.name, "sha256": _sha256(path), "candle_count": int(len(frame)), "start": frame["open_time"].iloc[0].isoformat(), "end": frame["open_time"].iloc[-1].isoformat()}
+        combined = "".join(key + ":" + files[key]["sha256"] for key in ALLOWED_INTERVALS)
+        manifest = {"schema_version": 1, "created_at": datetime.now(UTC).isoformat(), "symbol": "GRAMUSDT", "interval": "15m", "source": source, "source_instrument": "GRAM-USDT-SWAP", "requested_days": int(days), "files": files, "snapshot_sha256": hashlib.sha256(combined.encode()).hexdigest()}
+        (root / "snapshot_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return manifest
+    except Exception:
+        # Remove only the directory created by this invocation; never touch an
+        # existing snapshot or a path that this function did not create.
+        shutil.rmtree(root)
+        raise
 
 
 def _load_dataset_snapshot(dataset_dir: str, source: str) -> tuple[dict, dict]:
