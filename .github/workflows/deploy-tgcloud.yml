@@ -40,7 +40,8 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/17836261849/zip" \
             -o "${ARTIFACT_ZIP}"
-          unzip -Z1 "${ARTIFACT_ZIP}" | grep -q 'compact_gru16_candidate.json$'
+          unzip -Z1 "${ARTIFACT_ZIP}" > /tmp/neurogram-artifact-files.txt
+          grep -q "compact_gru16_candidate.json$" /tmp/neurogram-artifact-files.txt
           unzip -p "${ARTIFACT_ZIP}" \
             "gramusdt-15m-okx-20261225T080349Z/compact_gru16_candidate.json" \
             > /tmp/compact_gru16_candidate.json
