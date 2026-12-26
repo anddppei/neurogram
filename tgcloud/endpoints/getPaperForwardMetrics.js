@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { asc } from 'sdk/db';
-import { inferenceObservations, marketCandles } from '../schema.js';
+import { fundingRates, inferenceObservations, marketCandles } from '../schema.js';
 import { evaluatePaperForwardObservations } from '../lib/paperForward.js';
 import { evaluatePortfolioReplay } from '../lib/portfolioReplay.js';
 
@@ -9,6 +9,8 @@ export default async function getPaperForwardMetrics() {
     .orderBy(asc(inferenceObservations.candleCloseTime)).all();
   const candles = await db.select().from(marketCandles)
     .orderBy(asc(marketCandles.closeTime)).all();
+  const funding = await db.select().from(fundingRates)
+    .orderBy(asc(fundingRates.fundingTime)).all();
 
   const paperForward = evaluatePaperForwardObservations({
     observations,
@@ -20,6 +22,7 @@ export default async function getPaperForwardMetrics() {
   const portfolioReplay = evaluatePortfolioReplay({
     observations,
     candles,
+    fundingRates: funding,
     horizonBars: 4,
     initialCapital: 10_000,
     maxConcurrentPositions: 4,
@@ -31,6 +34,6 @@ export default async function getPaperForwardMetrics() {
     ...paperForward,
     portfolioReplay,
     status: 'observational_only',
-    note: 'Fixed-threshold prospective evaluation only. Portfolio replay uses fixed notional, no leverage or reinvestment; funding is excluded pending timestamped historical rates. Metrics are descriptive and do not authorize candidate promotion or trading.',
+    note: 'Fixed-threshold prospective evaluation only. Portfolio funding is estimated from OKX realized settlement rates with an explicitly disclosed 15m close price proxy; funding-adjusted PnL is withheld when rate-time coverage is incomplete. Metrics do not authorize candidate promotion or trading.',
   };
 }

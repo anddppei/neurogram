@@ -1,8 +1,10 @@
 const OKX_CANDLES_URL = 'https://www.okx.com/api/v5/market/candles';
+const OKX_FUNDING_HISTORY_URL = 'https://www.okx.com/api/v5/public/funding-rate-history';
 const SYMBOL = 'GRAMUSDT';
 const INSTRUMENT = 'GRAM-USDT-SWAP';
 const INTERVAL = '15m';
 const INTERVAL_MS = 15 * 60 * 1000;
+const FUNDING_HISTORY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
 async function sha256(value) {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
@@ -89,4 +91,82 @@ export async function fetchClosedCandles({
     throw new Error('Latest confirmed OKX 15m candle is stale');
   }
   return candles;
+}
+
+export async function fetchFundingRateHistory({
+  fetchImpl,
+  limit = 400,
+  nowMs = Date.now(),
+  maxPages = 10,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 400) {
+    throw new RangeError('funding history limit must be an integer between 1 and 400');
+  }
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 10) {
+    throw new RangeError('maxPages must be an integer between 1 and 10');
+  }
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+
+  const byFundingTime = new Map();
+  const cutoffMs = nowMs - FUNDING_HISTORY_WINDOW_MS;
+  let after = null;
+  let pagesFetched = 0;
+
+  for (let page = 0; page < maxPages; page++) {
+    const cursor = after === null ? '' : `&after=${after}`;
+    const url = `${OKX_FUNDING_HISTORY_URL}?instId=${INSTRUMENT}&limit=${limit}${cursor}`;
+    const response = await fetchImpl(url);
+    if (!response.ok) throw new Error(`OKX funding history HTTP error: ${response.status}`);
+    const payload = await response.json();
+    if (payload?.code !== '0' || !Array.isArray(payload.data)) {
+      throw new Error(`OKX funding history API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+    }
+    pagesFetched += 1;
+    if (!payload.data.length) break;
+
+    let oldestOnPage = Number.POSITIVE_INFINITY;
+    for (const row of payload.data) {
+      if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
+      const fundingTimeMs = Number(row.fundingTime);
+      if (!Number.isSafeInteger(fundingTimeMs) || fundingTimeMs <= 0) {
+        throw new Error('OKX returned invalid fundingTime');
+      }
+      oldestOnPage = Math.min(oldestOnPage, fundingTimeMs);
+      // Never substitute predicted fundingRate for the settled realizedRate.
+      if (row.realizedRate === '' || row.realizedRate === null || row.realizedRate === undefined) {
+        throw new Error('OKX funding record is missing a valid realizedRate');
+      }
+      const realizedRate = Number(row.realizedRate);
+      const fundingRate = row.fundingRate === '' || row.fundingRate === null || row.fundingRate === undefined
+        ? null
+        : Number(row.fundingRate);
+      if (!Number.isFinite(realizedRate) || (fundingRate !== null && !Number.isFinite(fundingRate))) {
+        throw new Error('OKX funding record contains an invalid realizedRate or fundingRate');
+      }
+      const fundingTime = new Date(fundingTimeMs).toISOString();
+      byFundingTime.set(fundingTimeMs, {
+        fundingId: `${INSTRUMENT}:${fundingTimeMs}`,
+        symbol: SYMBOL,
+        instrument: INSTRUMENT,
+        fundingTime,
+        fundingTimeMs,
+        realizedRate,
+        fundingRate,
+        method: String(row.method ?? 'unknown'),
+        formulaType: String(row.formulaType ?? 'unknown'),
+        sourceHash: await sha256(row),
+        rawPayload: row,
+      });
+    }
+
+    if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
+    after = String(oldestOnPage);
+  }
+
+  const rates = [...byFundingTime.values()].sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
+  if (!rates.length) throw new Error('OKX returned no settled GRAMUSDT funding records');
+  rates.pagesFetched = pagesFetched;
+  rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
+  return rates;
 }
