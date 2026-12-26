@@ -45,7 +45,8 @@ def test_future_volatility_target_is_shifted_forward():
     close = pd.Series([100.0, 101.0, 99.0, 102.0, 100.0, 105.0, 104.0])
     target = _future_realized_volatility(close)
     assert target.iloc[0] > 0
-    assert pd.isna(target.iloc[-3:])
+    assert target.iloc[1] > 0
+    assert target.iloc[-4:].isna().all()
 
 
 def test_oi_volatility_study_excludes_retired_tail_and_is_research_only(tmp_path):
@@ -67,9 +68,8 @@ def test_oi_volatility_study_excludes_retired_tail_and_is_research_only(tmp_path
 
 
 def test_study_rejects_non_contiguous_timestamps(tmp_path):
-    frame = _aligned()
-    frame.loc[100, "open_time"] += pd.Timedelta(minutes=15)
+    frame = _aligned().drop(index=100).reset_index(drop=True)
     source = tmp_path / "bad.csv"
     frame.to_csv(source, index=False)
-    with pytest.raises(ValueError, match="strictly chronological|contiguous"):
+    with pytest.raises(ValueError, match="contiguous"):
         run_open_interest_volatility_study(str(source), str(tmp_path / "bad-study"))
