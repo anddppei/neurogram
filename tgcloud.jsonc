@@ -8,6 +8,14 @@
     "gramusdt-paper-cycle": {
       "task": "gramResearch",
       "cron": "*/15 * * * *"
+    },
+    "gramusdt-funding-collection": {
+      "task": "gramFundingResearch",
+      "cron": "*/15 * * * *"
+    },
+    "gramusdt-mark-price-collection": {
+      "task": "gramMarkPriceResearch",
+      "cron": "*/15 * * * *"
     }
   }
 }
