@@ -318,3 +318,70 @@ export async function fetchHistoricalClosedCandles({
 
   return [...byOpenTime.values()].sort((a, b) => a.openTimeMs - b.openTimeMs);
 }
+
+
+const OKX_OPEN_INTEREST_HISTORY_URL = 'https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-history';
+
+/**
+ * Fetch a bounded 15m open-interest history page for the single research
+ * instrument. OKX rows are [timestamp, contracts, base currency, USD].
+ */
+export async function fetchOpenInterestHistory({
+  fetchImpl,
+  nowMs = Date.now(),
+  limit = 100,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new RangeError('open-interest history limit must be an integer between 1 and 100');
+  }
+
+  const url = `${OKX_OPEN_INTEREST_HISTORY_URL}?instId=${INSTRUMENT}&period=15m&limit=${limit}`;
+  const response = await fetchImpl(url);
+  if (!response.ok) throw new Error(`OKX open-interest history HTTP error: ${response.status}`);
+  const payload = await response.json();
+  if (payload?.code !== '0' || !Array.isArray(payload.data)) {
+    throw new Error(`OKX open-interest history API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+  }
+
+  const byTimestamp = new Map();
+  for (const row of payload.data) {
+    if (!Array.isArray(row) || row.length < 4) {
+      throw new Error('Unexpected OKX open-interest history schema');
+    }
+    const timestampMs = Number(row[0]);
+    if (!Number.isSafeInteger(timestampMs) || timestampMs <= 0 || timestampMs > nowMs + 60_000) {
+      throw new Error('OKX returned invalid open-interest timestamp');
+    }
+    const openInterestContracts = Number(row[1]);
+    const openInterestBase = Number(row[2]);
+    const openInterestUsd = Number(row[3]);
+    if (![openInterestContracts, openInterestBase, openInterestUsd]
+      .every((value) => Number.isFinite(value) && value >= 0)) {
+      throw new Error('OKX returned invalid open-interest values');
+    }
+    byTimestamp.set(timestampMs, {
+      openInterestId: `${INSTRUMENT}:15m:${timestampMs}`,
+      symbol: SYMBOL,
+      instrument: INSTRUMENT,
+      interval: '15m',
+      observedAt: new Date(timestampMs).toISOString(),
+      timestampMs,
+      openInterestContracts,
+      openInterestBase,
+      openInterestUsd,
+      sourceHash: await sha256(row),
+      rawPayload: row,
+    });
+  }
+
+  const samples = [...byTimestamp.values()].sort((a, b) => a.timestampMs - b.timestampMs);
+  if (samples.length) {
+    const latestAgeMs = nowMs - samples[samples.length - 1].timestampMs;
+    if (latestAgeMs < -60_000 || latestAgeMs > 60 * 60 * 1000) {
+      throw new Error('Latest OKX GRAMUSDT open-interest sample is stale');
+    }
+  }
+  return samples;
+}

@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
-import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowForecasts, systemRuns } from '../schema.js';
+import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestSamples, shadowForecasts, systemRuns } from '../schema.js';
 import { evaluatePaperHeartbeat } from '../lib/heartbeat.js';
 
 export default async function getStatus() {
@@ -18,9 +18,12 @@ export default async function getStatus() {
     .orderBy(desc(markPriceCandles.closeTime)).limit(1).get();
   const latestCandleRecovery = await db.select().from(candleRecoveryState)
     .orderBy(desc(candleRecoveryState.updatedAt)).limit(1).get();
+  const latestOpenInterest = await db.select().from(openInterestSamples)
+    .orderBy(desc(openInterestSamples.observedAt)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
   const fundingRateCount = await db.$count(fundingRates);
   const markPriceCandleCount = await db.$count(markPriceCandles);
+  const openInterestSampleCount = await db.$count(openInterestSamples);
   const forecastCount = await db.$count(shadowForecasts);
   const inferenceObservationCount = await db.$count(inferenceObservations);
   const nowMs = Date.now();
@@ -33,6 +36,7 @@ export default async function getStatus() {
   const heartbeat = evaluatePaperHeartbeat({ latestRun, latestInference, latestCandle, nowMs });
   const fundingAgeMs = latestFunding ? nowMs - Date.parse(latestFunding.fundingTime) : null;
   const markPriceAgeMs = latestMarkPrice ? nowMs - Date.parse(latestMarkPrice.closeTime) : null;
+  const openInterestAgeMs = latestOpenInterest ? nowMs - Date.parse(latestOpenInterest.observedAt) : null;
 
   return {
     symbol: 'GRAMUSDT',
@@ -81,6 +85,14 @@ export default async function getStatus() {
         candleCount: markPriceCandleCount,
         latestCloseTime: latestMarkPrice?.closeTime ?? null,
         ageMinutes: markPriceAgeMs === null ? null : Math.round(markPriceAgeMs / 60000),
+      },
+      openInterest: {
+        status: openInterestAgeMs !== null && openInterestAgeMs >= 0 && openInterestAgeMs <= 60 * 60 * 1000
+          ? 'fresh' : latestOpenInterest ? 'stale' : 'unavailable',
+        sampleCount: openInterestSampleCount,
+        latestObservedAt: latestOpenInterest?.observedAt ?? null,
+        openInterestUsd: latestOpenInterest?.openInterestUsd ?? null,
+        ageMinutes: openInterestAgeMs === null ? null : Math.round(openInterestAgeMs / 60000),
       },
     },
     forecastCount,
