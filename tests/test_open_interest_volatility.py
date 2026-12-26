@@ -4,6 +4,7 @@ import pytest
 
 from neurogram.open_interest_volatility import (
     _future_realized_volatility,
+    _har_volatility_features,
     _oi_features,
     run_open_interest_volatility_study,
 )
@@ -41,6 +42,18 @@ def test_oi_features_are_past_only():
     )
 
 
+def test_har_volatility_features_are_past_only():
+    frame = _aligned(240)
+    first = _har_volatility_features(frame["close"])
+    changed = frame.copy()
+    changed.loc[200:, "close"] *= 1.3
+    second = _har_volatility_features(changed["close"])
+    pd.testing.assert_frame_equal(
+        first.iloc[:200].reset_index(drop=True),
+        second.iloc[:200].reset_index(drop=True),
+    )
+
+
 def test_future_volatility_target_is_shifted_forward():
     close = pd.Series([100.0, 101.0, 99.0, 102.0, 100.0, 105.0, 104.0])
     target = _future_realized_volatility(close)
@@ -63,8 +76,10 @@ def test_oi_volatility_study_excludes_retired_tail_and_is_research_only(tmp_path
     assert report["summary"]["fold_count"] == 3
     assert "supports_incremental_oi_value_without_usd" in report["summary"]
     assert "supports_incremental_oi_value_with_usd" in report["summary"]
-    assert "price_plus_oi_without_usd" in report["folds"][0]
-    assert "price_plus_oi_with_usd" in report["folds"][0]
+    assert "price_plus_har" in report["folds"][0]
+    assert "price_har_plus_oi_without_usd" in report["folds"][0]
+    assert "price_har_plus_oi_with_usd" in report["folds"][0]
+    assert report["protocol"]["har_windows_bars"] == [4, 16, 96]
     assert report["safety"]["real_orders_enabled"] is False
     assert report["safety"]["forecast_creation_enabled"] is False
     assert report["safety"]["champion_activated"] is False

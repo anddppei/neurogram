@@ -43,6 +43,16 @@ def _oi_features(frame: pd.DataFrame) -> pd.DataFrame:
     return out.replace([np.inf, -np.inf], np.nan)
 
 
+def _har_volatility_features(close: pd.Series) -> pd.DataFrame:
+    """Causal HAR-style realized-volatility features from returns through t."""
+    returns = np.log(close.astype(float)).diff()
+    out = pd.DataFrame(index=close.index)
+    for window in (4, 16, 96):  # 1h, 4h, and 24h on 15m candles
+        realized_variance = returns.pow(2).rolling(window, min_periods=window).sum()
+        out[f"har_log_rv_{window}"] = np.log(np.sqrt(realized_variance) + 1e-12)
+    return out.replace([np.inf, -np.inf], np.nan)
+
+
 def _future_realized_volatility(close: pd.Series) -> pd.Series:
     """At row t, target uses only returns t+1 ... t+4."""
     returns = np.log(close.astype(float)).diff()
@@ -88,22 +98,26 @@ def run_open_interest_volatility_study(
     # The final 30% is retired/untouched before any target or feature is built.
     pre = frame.iloc[:pre_holdout_end].copy().reset_index(drop=True)
     price_features = build_features(pre)
+    har_features = _har_volatility_features(pre["close"])
     oi_features = _oi_features(pre)
     target = _future_realized_volatility(pre["close"])
     valid = (
         price_features.notna().all(axis=1)
+        & har_features.notna().all(axis=1)
         & oi_features.notna().all(axis=1)
         & target.notna()
         & np.isfinite(target)
     )
     price_features = price_features.loc[valid].reset_index(drop=True)
+    har_valid = har_features.loc[valid].reset_index(drop=True)
     oi_valid = oi_features.loc[valid].reset_index(drop=True)
+    baseline_features = pd.concat([price_features, har_valid], axis=1)
     oi_without_usd = oi_valid[
         [column for column in oi_valid.columns
          if column.startswith(("oi_contracts_", "oi_base_"))]
     ]
-    combined_features = pd.concat([price_features, oi_valid], axis=1)
-    non_usd_features = pd.concat([price_features, oi_without_usd], axis=1)
+    combined_features = pd.concat([baseline_features, oi_valid], axis=1)
+    non_usd_features = pd.concat([baseline_features, oi_without_usd], axis=1)
     y = np.log(target.loc[valid].to_numpy(dtype=float) + 1e-12)
     if len(y) < 1200:
         raise ValueError("insufficient valid pre-holdout rows after feature warm-up")
@@ -114,8 +128,9 @@ def run_open_interest_volatility_study(
         fold_result = {"fold": fold_number}
         for name, features in (
             ("price_only", price_features),
-            ("price_plus_oi_without_usd", non_usd_features),
-            ("price_plus_oi_with_usd", combined_features),
+            ("price_plus_har", baseline_features),
+            ("price_har_plus_oi_without_usd", non_usd_features),
+            ("price_har_plus_oi_with_usd", combined_features),
         ):
             model = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
             model.fit(features.iloc[train_idx], y[train_idx])
@@ -126,9 +141,9 @@ def run_open_interest_volatility_study(
                 "mae_log_realized_volatility": float(mean_absolute_error(y[test_idx], predicted)),
                 "r2_log_realized_volatility": float(r2_score(y[test_idx], predicted)),
             }
-        base_mae = fold_result["price_only"]["mae_log_realized_volatility"]
+        base_mae = fold_result["price_plus_har"]["mae_log_realized_volatility"]
         for variant in ("without_usd", "with_usd"):
-            oi_mae = fold_result[f"price_plus_oi_{variant}"]["mae_log_realized_volatility"]
+            oi_mae = fold_result[f"price_har_plus_oi_{variant}"]["mae_log_realized_volatility"]
             fold_result[f"oi_{variant}_mae_improvement_fraction"] = float(
                 (base_mae - oi_mae) / base_mae if base_mae > 0 else 0.0
             )
@@ -159,7 +174,10 @@ def run_open_interest_volatility_study(
             "folds": 3,
             "split": "expanding chronological TimeSeriesSplit",
             "purge_gap_bars": HORIZON_BARS,
+            "har_features": list(har_features.columns),
+            "har_windows_bars": [4, 16, 96],
             "oi_features": list(oi_features.columns),
+            "incremental_oi_reference_model": "price features + HAR realized-volatility features",
             "model": "StandardScaler + Ridge(alpha=10)",
             "model_and_hyperparameters_fixed": True,
             "target_uses_future_rows_only_after_feature_timestamp": True,
