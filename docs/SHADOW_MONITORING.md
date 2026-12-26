@@ -120,3 +120,15 @@ permissions.
   rather than silently treated as a complete time series.
 - This collector does not add another tradable asset, generate forecasts, or
   enable real orders.
+
+
+## Scheduled task staggering (2026-12-26)
+
+- Telegram Serverless scheduled tasks execute one at a time for a bot; a slow
+  task delays other scheduled runs, and missed ticks do not pile up for later
+  execution. Keep each collector short and stagger independent GRAMUSDT tasks.
+- The five 15-minute schedules are offset by three-minute slots: inference at
+  minutes 00/15/30/45, funding at 03/18/33/48, mark price at 06/21/36/51,
+  open interest at 09/24/39/54, and candle recovery at 12/27/42/57 (UTC).
+- Each task retains its 15-minute cadence. Staggering changes scheduling only;
+  it does not change model features, thresholds, forecasts, or order behavior.

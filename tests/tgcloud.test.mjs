@@ -406,3 +406,17 @@ test('paper heartbeat surfaces failed, missing, and clock-skewed signals', () =>
   assert.equal(skew.cycle.status, 'clock_skew');
   assert.equal(skew.status, 'stale');
 });
+
+
+test('GRAMUSDT research schedules are staggered while retaining 15m cadence', () => {
+  const config = JSON.parse(readFileSync(new URL('../tgcloud.jsonc', import.meta.url), 'utf8'));
+  const expected = {
+    'gramusdt-paper-cycle': '0,15,30,45 * * * *',
+    'gramusdt-funding-collection': '3,18,33,48 * * * *',
+    'gramusdt-mark-price-collection': '6,21,36,51 * * * *',
+    'gramusdt-open-interest-collection': '9,24,39,54 * * * *',
+    'gramusdt-candle-recovery': '12,27,42,57 * * * *',
+  };
+  assert.deepEqual(Object.fromEntries(Object.entries(expected).map(([name]) => [name, config.schedules[name].cron])), expected);
+  assert.equal(Object.keys(config.schedules).length, Object.keys(expected).length);
+});
