@@ -20,6 +20,23 @@ export const marketCandles = table('market_candles', {
   bySymbolInterval: index('idx_market_candles_symbol_interval').on(t.symbol, t.interval),
 }));
 
+export const fundingRates = table('funding_rates', {
+  fundingId: text('funding_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  instrument: text('instrument').notNull(),
+  fundingTime: text('funding_time').notNull(),
+  realizedRate: real('realized_rate').notNull(),
+  fundingRate: real('funding_rate').notNull(),
+  method: text('method').notNull(),
+  formulaType: text('formula_type').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  rawPayload: json('raw_payload').notNull(),
+  retrievedAt: integer('retrieved_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byFundingTime: index('idx_funding_rates_time').on(t.fundingTime),
+  byInstrument: index('idx_funding_rates_instrument').on(t.instrument, t.fundingTime),
+}));
+
 export const shadowForecasts = table('shadow_forecasts', {
   forecastId: text('forecast_id').primaryKey(),
   symbol: text('symbol').notNull(),
