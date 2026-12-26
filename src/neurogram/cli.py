@@ -69,7 +69,13 @@ def main():
     )
     tree_benchmark.add_argument("--data", default="data/gramusdt_15m.csv")
     tree_benchmark.add_argument("--output", default="artifacts/tree-model-benchmark")
-    candle_ablation = sub.add_parser(\n        "candle-structure-ablation",\n        help="Compare base GRAM features with causal candle anatomy and volume features",\n    )\n    candle_ablation.add_argument("--data", default="data/gramusdt_15m.csv")\n    candle_ablation.add_argument("--output", default="artifacts/candle-structure-ablation")\n    ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
+    candle_ablation = sub.add_parser(
+        "candle-structure-ablation",
+        help="Compare base GRAM features with causal candle anatomy and volume features",
+    )
+    candle_ablation.add_argument("--data", default="data/gramusdt_15m.csv")
+    candle_ablation.add_argument("--output", default="artifacts/candle-structure-ablation")
+    ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
     ppo.add_argument("--timesteps", type=int, default=50_000)
@@ -135,7 +141,13 @@ def main():
             output_dir=args.output,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
-    elif args.command == "candle-structure-ablation":\n        result = run_candle_structure_ablation(\n            data_path=args.data,\n            output_dir=args.output,\n        )\n        print(json.dumps(result, ensure_ascii=False, indent=2))\n    elif args.command == "ppo-research":
+    elif args.command == "candle-structure-ablation":
+        result = run_candle_structure_ablation(
+            data_path=args.data,
+            output_dir=args.output,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "ppo-research":
         from .rl_research import train_ppo_research
         result = train_ppo_research(
             data_path=args.data,
