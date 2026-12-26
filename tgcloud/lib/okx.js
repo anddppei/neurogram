@@ -4,6 +4,7 @@ const SYMBOL = 'GRAMUSDT';
 const INSTRUMENT = 'GRAM-USDT-SWAP';
 const INTERVAL = '15m';
 const INTERVAL_MS = 15 * 60 * 1000;
+const FUNDING_HISTORY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
 async function sha256(value) {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
@@ -95,49 +96,72 @@ export async function fetchClosedCandles({
 export async function fetchFundingRateHistory({
   fetchImpl,
   limit = 400,
+  nowMs = Date.now(),
+  maxPages = 10,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
   if (!Number.isInteger(limit) || limit < 1 || limit > 400) {
     throw new RangeError('funding history limit must be an integer between 1 and 400');
   }
-
-  const response = await fetchImpl(`${OKX_FUNDING_HISTORY_URL}?instId=${INSTRUMENT}&limit=${limit}`);
-  if (!response.ok) throw new Error(`OKX funding history HTTP error: ${response.status}`);
-  const payload = await response.json();
-  if (payload?.code !== '0' || !Array.isArray(payload.data)) {
-    throw new Error(`OKX funding history API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 10) {
+    throw new RangeError('maxPages must be an integer between 1 and 10');
   }
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
 
   const byFundingTime = new Map();
-  for (const row of payload.data) {
-    if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
-    const fundingTimeMs = Number(row.fundingTime);
-    if (!Number.isSafeInteger(fundingTimeMs) || fundingTimeMs <= 0) {
-      throw new Error('OKX returned invalid fundingTime');
+  const cutoffMs = nowMs - FUNDING_HISTORY_WINDOW_MS;
+  let after = null;
+  let pagesFetched = 0;
+
+  for (let page = 0; page < maxPages; page++) {
+    const cursor = after === null ? '' : `&after=${after}`;
+    const url = `${OKX_FUNDING_HISTORY_URL}?instId=${INSTRUMENT}&limit=${limit}${cursor}`;
+    const response = await fetchImpl(url);
+    if (!response.ok) throw new Error(`OKX funding history HTTP error: ${response.status}`);
+    const payload = await response.json();
+    if (payload?.code !== '0' || !Array.isArray(payload.data)) {
+      throw new Error(`OKX funding history API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
     }
-    // Never substitute predicted fundingRate for the settled realizedRate.
-    const realizedRate = Number(row.realizedRate);
-    const fundingRate = Number(row.fundingRate);
-    if (!Number.isFinite(realizedRate) || !Number.isFinite(fundingRate)) {
-      throw new Error('OKX funding record is missing a valid realizedRate or fundingRate');
+    pagesFetched += 1;
+    if (!payload.data.length) break;
+
+    let oldestOnPage = Number.POSITIVE_INFINITY;
+    for (const row of payload.data) {
+      if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
+      const fundingTimeMs = Number(row.fundingTime);
+      if (!Number.isSafeInteger(fundingTimeMs) || fundingTimeMs <= 0) {
+        throw new Error('OKX returned invalid fundingTime');
+      }
+      oldestOnPage = Math.min(oldestOnPage, fundingTimeMs);
+      // Never substitute predicted fundingRate for the settled realizedRate.
+      const realizedRate = Number(row.realizedRate);
+      const fundingRate = Number(row.fundingRate);
+      if (!Number.isFinite(realizedRate) || !Number.isFinite(fundingRate)) {
+        throw new Error('OKX funding record is missing a valid realizedRate or fundingRate');
+      }
+      const fundingTime = new Date(fundingTimeMs).toISOString();
+      byFundingTime.set(fundingTimeMs, {
+        fundingId: `${INSTRUMENT}:${fundingTimeMs}`,
+        symbol: SYMBOL,
+        instrument: INSTRUMENT,
+        fundingTime,
+        fundingTimeMs,
+        realizedRate,
+        fundingRate,
+        method: String(row.method ?? 'unknown'),
+        formulaType: String(row.formulaType ?? 'unknown'),
+        sourceHash: await sha256(row),
+        rawPayload: row,
+      });
     }
-    const fundingTime = new Date(fundingTimeMs).toISOString();
-    byFundingTime.set(fundingTimeMs, {
-      fundingId: `${INSTRUMENT}:${fundingTimeMs}`,
-      symbol: SYMBOL,
-      instrument: INSTRUMENT,
-      fundingTime,
-      fundingTimeMs,
-      realizedRate,
-      fundingRate,
-      method: String(row.method ?? 'unknown'),
-      formulaType: String(row.formulaType ?? 'unknown'),
-      sourceHash: await sha256(row),
-      rawPayload: row,
-    });
+
+    if (oldestOnPage <= cutoffMs || payload.data.length < limit || oldestOnPage === after) break;
+    after = String(oldestOnPage);
   }
 
   const rates = [...byFundingTime.values()].sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
   if (!rates.length) throw new Error('OKX returned no settled GRAMUSDT funding records');
+  rates.pagesFetched = pagesFetched;
+  rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
   return rates;
 }
