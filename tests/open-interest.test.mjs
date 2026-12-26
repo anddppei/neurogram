@@ -75,3 +75,29 @@ test('open interest parser validates the bounded page limit and fetch implementa
     /fetch implementation/,
   );
 });
+
+
+test('open interest history supports bounded historical pagination without live freshness checks', async () => {
+  const end = nowMs - 20 * BAR_MS;
+  let requestedUrl = '';
+  const historical = await fetchOpenInterestHistory({
+    fetchImpl: async (url) => {
+      requestedUrl = url;
+      return response([
+        [String(end - 2 * BAR_MS), '10', '100', '1000'],
+        [String(end - BAR_MS), '11', '110', '1100'],
+      ]);
+    },
+    nowMs,
+    limit: 100,
+    end,
+    requireFresh: false,
+  });
+  assert.match(requestedUrl, new RegExp(`end=${end}$`));
+  assert.equal(historical.length, 2);
+  assert.ok(historical.every((sample) => sample.timestampMs < end));
+  await assert.rejects(
+    fetchOpenInterestHistory({ fetchImpl: async () => response([]), nowMs, end: -1 }),
+    /end/,
+  );
+});
