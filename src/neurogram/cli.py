@@ -10,6 +10,7 @@ from .btc_context import create_btc_context_snapshot
 from .btc_experiment import run_btc_context_comparison
 from .btc_regime import run_btc_regime_study
 from .label_study import run_triple_barrier_cost_study
+from .tree_benchmark import run_tree_model_benchmark
 
 
 def main():
@@ -61,6 +62,12 @@ def main():
     )
     label_study.add_argument("--data", default="data/gramusdt_15m.csv")
     label_study.add_argument("--output", default="artifacts/triple-barrier-cost-study")
+    tree_benchmark = sub.add_parser(
+        "tree-model-benchmark",
+        help="Compare fixed XGBoost and CatBoost models against logistic regression on GRAMUSDT",
+    )
+    tree_benchmark.add_argument("--data", default="data/gramusdt_15m.csv")
+    tree_benchmark.add_argument("--output", default="artifacts/tree-model-benchmark")
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -117,6 +124,12 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "triple-barrier-study":
         result = run_triple_barrier_cost_study(
+            data_path=args.data,
+            output_dir=args.output,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "tree-model-benchmark":
+        result = run_tree_model_benchmark(
             data_path=args.data,
             output_dir=args.output,
         )
