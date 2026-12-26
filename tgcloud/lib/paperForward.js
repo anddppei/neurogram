@@ -1,5 +1,6 @@
 const SYMBOL = 'GRAMUSDT';
 const INTERVAL = '15m';
+const BAR_MS = 15 * 60 * 1000;
 
 function finite(value, name) {
   const number = Number(value);
@@ -25,6 +26,7 @@ export function evaluatePaperForwardObservations({
   if (fee < 0 || slippage < 0) throw new RangeError('cost rates cannot be negative');
 
   const candleById = new Map(candles.map((candle) => [candle.candleId, candle]));
+  const candleByOpen = new Map(candles.map((candle) => [candle.openTime, candle]));
   const candleByClose = new Map(candles.map((candle) => [candle.closeTime, candle]));
   const groups = new Map();
 
@@ -39,12 +41,16 @@ export function evaluatePaperForwardObservations({
     }
     const modelSha256 = String(observation.modelSha256 ?? '');
     if (!/^[a-f0-9]{64}$/.test(modelSha256)) throw new TypeError('Invalid model SHA-256');
-    const entry = candleById.get(observation.candleId);
-    if (!entry || entry.sourceHash !== observation.candleHash
-        || entry.closeTime !== observation.candleCloseTime) continue;
+    const signalCandle = candleById.get(observation.candleId);
+    if (!signalCandle || signalCandle.sourceHash !== observation.candleHash
+        || signalCandle.closeTime !== observation.candleCloseTime) continue;
 
-    const targetTime = new Date(Date.parse(entry.closeTime) + horizonBars * 15 * 60 * 1000).toISOString();
-    const target = candleByClose.get(targetTime);
+    // The signal is known only after the signal candle closes. Model execution
+    // at that same close is not available; enter at the next candle's open.
+    const entryTime = signalCandle.closeTime;
+    const executionCandle = candleByOpen.get(entryTime);
+    const targetTime = new Date(Date.parse(entryTime) + horizonBars * BAR_MS).toISOString();
+    const targetCandle = candleByClose.get(targetTime);
     let direction = 0;
     if (probability >= threshold) direction = 1;
     else if (probability <= 1 - threshold) direction = -1;
@@ -56,9 +62,11 @@ export function evaluatePaperForwardObservations({
     });
     const group = groups.get(modelSha256);
     group.observations += 1;
-    group.firstEntryTime ??= entry.closeTime;
-    group.lastEntryTime = entry.closeTime;
-    if (!target) {
+    group.firstEntryTime ??= entryTime;
+    group.lastEntryTime = entryTime;
+    // Do not settle a forecast unless both the executable next-open entry
+    // and the exact horizon close are present in the candle journal.
+    if (!executionCandle || !targetCandle) {
       group.pending += 1;
       continue;
     }
@@ -67,7 +75,12 @@ export function evaluatePaperForwardObservations({
       group.abstained += 1;
       continue;
     }
-    const gross = direction * (target.close / entry.close - 1);
+    const entryPrice = finite(executionCandle.open, 'execution open');
+    const exitPrice = finite(targetCandle.close, 'target close');
+    if (entryPrice <= 0 || exitPrice <= 0) {
+      throw new RangeError('Execution and target prices must be positive');
+    }
+    const gross = direction * (exitPrice / entryPrice - 1);
     const net = gross - 2 * (fee + slippage);
     group.directionalTrades += 1;
     group.grossReturns.push(gross);
@@ -102,6 +115,8 @@ export function evaluatePaperForwardObservations({
     evaluation: 'prospective_paper_forward_observations',
     horizonBars,
     horizonMinutes: horizonBars * 15,
+    entryPricePolicy: 'next_15m_candle_open_after_signal_close',
+    exitPricePolicy: 'close_of_exact_horizon_candle',
     thresholdPolicy: 'fixed_observation_threshold_two_sided_no_tuning',
     returnAggregation: 'per_forecast_independent; signals may overlap; no compounded portfolio return or drawdown is reported',
     feeRatePerSide: fee,
