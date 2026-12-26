@@ -59,6 +59,7 @@ export function evaluatePortfolioReplay({
   }
   const fundingStartMs = orderedFunding[0]?.fundingTimeMs ?? null;
   const fundingEndMs = orderedFunding[orderedFunding.length - 1]?.fundingTimeMs ?? null;
+  const fundingGapLimitMs = 8 * 60 * 60 * 1000;
 
   const byModel = new Map();
   for (const observation of observations) {
@@ -152,10 +153,15 @@ export function evaluatePortfolioReplay({
           const positionValueAtSettlement = position.notional * (fundingCandle.close / position.entryPrice);
           tradeFundingPnl -= position.direction * positionValueAtSettlement * rate.realizedRate;
         }
+        const fundingGapOverlapsTrade = orderedFunding.some((rate, index) => index > 0
+          && rate.fundingTimeMs - orderedFunding[index - 1].fundingTimeMs > fundingGapLimitMs
+          && orderedFunding[index - 1].fundingTimeMs < exitMs
+          && rate.fundingTimeMs > entryMs);
         const tradeCovered = fundingStartMs !== null
           && entryMs >= fundingStartMs
           && exitMs <= fundingEndMs
-          && !fundingMarkMissing;
+          && !fundingMarkMissing
+          && !fundingGapOverlapsTrade;
         if (!tradeCovered) fundingCoverageComplete = false;
         fundingPnlKnown += tradeFundingPnl;
         realizedPnl += netPnlBeforeFunding;
