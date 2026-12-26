@@ -55,3 +55,24 @@ def test_btc_context_rejects_non_contiguous_gram_bars():
     btc = _candles(times, [50000, 50100, 50200, 50300])
     with pytest.raises(ValueError, match="contiguous 15m"):
         build_btc_context_features(gram, btc)
+
+
+def test_btc_context_snapshot_writes_hash_manifest(monkeypatch, tmp_path):
+    import json
+    from hashlib import sha256
+
+    import neurogram.btc_context as module
+
+    times = pd.date_range("2026-01-01", periods=110, freq="15min", tz="UTC")
+    gram = _candles(times, np.linspace(1.0, 1.2, len(times)))
+    btc = _candles(times, np.linspace(50000, 52000, len(times)))
+    monkeypatch.setattr(module, "download_klines", lambda **kwargs: gram)
+    monkeypatch.setattr(module, "download_btc_context", lambda **kwargs: btc)
+    manifest = module.create_btc_context_snapshot(days=1, output_dir=str(tmp_path))
+    saved = json.loads((tmp_path / "manifest.json").read_text())
+    assert saved["symbol"] == "GRAMUSDT"
+    assert saved["context_instrument"] == "BTC-USDT-SWAP"
+    assert saved["model_training_performed"] is False
+    assert saved["real_orders_enabled"] is False
+    for filename, digest in manifest["files_sha256"].items():
+        assert sha256((tmp_path / filename).read_bytes()).hexdigest() == digest
