@@ -1,0 +1,43 @@
+name: GRAMUSDT Triple Barrier and Cost-Aware Paper Study
+# Manual-only research. This workflow does not deploy or place orders.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Closed-candle GRAMUSDT history window in days
+        required: false
+        default: "190"
+permissions:
+  contents: read
+concurrency:
+  group: gramusdt-triple-barrier-cost-study
+  cancel-in-progress: false
+jobs:
+  run-paper-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Download GRAMUSDT and run isolated paper study
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          DAYS="${{ inputs.days || '190' }}"
+          neurogram data download --days "$DAYS" --source okx
+          neurogram triple-barrier-study --data data/gramusdt_15m.csv --output artifacts/triple-barrier-cost-study
+      - name: Upload study report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: neurogram-triple-barrier-cost-study-${{ github.run_id }}
+          path: artifacts/triple-barrier-cost-study/
+          if-no-files-found: warn
+          retention-days: 90
