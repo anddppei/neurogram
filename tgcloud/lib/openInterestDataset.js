@@ -62,15 +62,24 @@ export function buildOpenInterestResearchDataset({ candles, openInterestSamples 
     .sort((a, b) => a.openTimeMs - b.openTimeMs);
 
   const latestOi = latestRevisionByTime(openInterestSamples);
+  const validOi = new Map();
+  for (const [timestamp, sample] of latestOi) {
+    const values = [
+      sample.openInterestContracts, sample.openInterestBase, sample.openInterestUsd,
+    ].map(Number);
+    if (values.every((value) => Number.isFinite(value) && value > 0)) {
+      validOi.set(timestamp, sample);
+    }
+  }
   const closeTimeSet = new Set(orderedCandles.map((candle) => candle.closeTimeMs));
   let closeTimeOffsetMatches = 0;
-  for (const timestamp of latestOi.keys()) {
+  for (const timestamp of validOi.keys()) {
     if (closeTimeSet.has(timestamp)) closeTimeOffsetMatches += 1;
   }
 
   const matched = [];
   for (const candle of orderedCandles) {
-    const sample = latestOi.get(candle.openTimeMs);
+    const sample = validOi.get(candle.openTimeMs);
     if (!sample) continue;
     const values = [
       candle.open, candle.high, candle.low, candle.close, candle.volume,
@@ -115,8 +124,13 @@ export function buildOpenInterestResearchDataset({ candles, openInterestSamples 
   }
 
   const exportRows = longestRun.slice(-MAX_EXPORT_ROWS);
-  const ready = exportRows.length >= MIN_EXPORT_ROWS;
   const exactMatchCount = matched.length;
+  const alignment = exactMatchCount > closeTimeOffsetMatches
+    ? 'exact_candle_open_time'
+    : closeTimeOffsetMatches > exactMatchCount
+      ? 'oi_matches_candle_close_time_review_required'
+      : exactMatchCount > 0 ? 'ambiguous_timestamp_alignment' : 'no_exact_timestamp_alignment';
+  const ready = alignment === 'exact_candle_open_time' && exportRows.length >= MIN_EXPORT_ROWS;
   const revisionRows = openInterestSamples.filter((sample) =>
     sample.symbol === 'GRAMUSDT'
     && sample.instrument === 'GRAM-USDT-SWAP'
@@ -137,9 +151,7 @@ export function buildOpenInterestResearchDataset({ candles, openInterestSamples 
     exportedRows: ready ? exportRows.length : 0,
     startOpenTime: ready ? exportRows[0].open_time : null,
     endOpenTime: ready ? exportRows[exportRows.length - 1].open_time : null,
-    alignment: exactMatchCount > 0
-      ? 'exact_candle_open_time'
-      : closeTimeOffsetMatches > 0 ? 'oi_matches_candle_close_time_review_required' : 'no_exact_timestamp_alignment',
+    alignment,
     csv: ready ? toCsv(exportRows) : null,
     paperOnly: true,
     realOrdersEnabled: false,
