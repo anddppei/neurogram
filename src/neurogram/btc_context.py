@@ -93,6 +93,10 @@ def build_btc_context_features(
     gram["open_time"] = pd.to_datetime(gram["open_time"], utc=True)
     if not gram["open_time"].is_monotonic_increasing:
         raise ValueError("GRAM candle timestamps must be chronological")
+    if len(gram) > 1 and not gram["open_time"].diff().iloc[1:].eq(
+        pd.Timedelta(minutes=15)
+    ).all():
+        raise ValueError("GRAM candles must be contiguous 15m bars for BTC beta/correlation")
     btc = btc_candles[["open_time", "close", "volume"]].copy()
     btc["open_time"] = pd.to_datetime(btc["open_time"], utc=True)
     btc = btc.sort_values("open_time").set_index("open_time")
