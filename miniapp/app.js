@@ -164,7 +164,12 @@
         `Ревизий OI: ${result.openInterestRevisionRows ?? 0}`,
       ].join(' · ');
       if (!result.ready || !result.csv) {
-        $('oi-dataset-status').textContent = `${status}. Выгрузка пока закрыта: нужны 3 000 последовательных точек без пропусков и с точным совпадением временных меток.`;
+        const reason = result.alignment === 'oi_matches_candle_close_time_review_required'
+          ? 'Временные метки OI похожи на время закрытия свечи, а не открытия. Автоматический сдвиг запрещён; сначала нужно подтвердить семантику временных меток.'
+          : result.alignment === 'ambiguous_timestamp_alignment'
+            ? 'Семантика временных меток неоднозначна; выгрузка заблокирована до проверки.'
+            : 'Нужны 3 000 последовательных точек без пропусков и с точным совпадением временных меток.';
+        $('oi-dataset-status').textContent = `${status}. ${reason}`;
         return;
       }
       const blob = new Blob([result.csv], { type: 'text/csv;charset=utf-8' });
