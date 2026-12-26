@@ -47,3 +47,11 @@ def test_btc_context_rejects_invalid_price_or_volume():
 def test_btc_download_is_locked_to_15m():
     with pytest.raises(ValueError, match="15m"):
         download_btc_context(days=10, interval="1h")
+
+
+def test_btc_context_rejects_non_contiguous_gram_bars():
+    times = pd.date_range("2026-01-01", periods=4, freq="15min", tz="UTC")
+    gram = _candles(times.delete(2), [1.0, 1.1, 1.2])
+    btc = _candles(times, [50000, 50100, 50200, 50300])
+    with pytest.raises(ValueError, match="contiguous 15m"):
+        build_btc_context_features(gram, btc)
