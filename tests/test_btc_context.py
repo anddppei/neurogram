@@ -22,8 +22,9 @@ def test_btc_context_features_align_to_gram_without_forward_fill():
     features = build_btc_context_features(gram, btc)
     assert len(features) == len(gram)
     assert features.loc[50, "btc_return_1"] != features.loc[50, "btc_return_1"]
-    assert features.loc[51, "btc_return_1"] == pytest.approx(
-        btc["close"].pct_change().iloc[50]
+    assert features.loc[51, "btc_return_1"] != features.loc[51, "btc_return_1"]
+    assert features.loc[52, "btc_return_1"] == pytest.approx(
+        btc["close"].pct_change().iloc[51]
     )
     assert "btc_return_1_lag_1" in features
     assert "btc_gram_corr_96" in features
