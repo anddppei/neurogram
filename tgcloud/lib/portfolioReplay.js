@@ -1,4 +1,5 @@
 const SYMBOL = 'GRAMUSDT';
+const INSTRUMENT = 'GRAM-USDT-SWAP';
 const INTERVAL = '15m';
 const BAR_MS = 15 * 60 * 1000;
 
@@ -10,21 +11,23 @@ function finite(value, name) {
 
 /**
  * Fixed-notional, long/short portfolio replay for GRAMUSDT observations.
- * Each accepted position uses initialCapital / maxConcurrentPositions notional.
- * Signals execute at the next candle open and exit at the exact horizon close.
- * No leverage, reinvestment, funding, or real orders are assumed.
+ * Funding uses OKX realized settlement rates and the exact 15m candle close
+ * at each funding timestamp as a documented proxy for the unavailable mark
+ * price. Funding-adjusted results are withheld unless rate-time coverage
+ * brackets every settled trade and every funding event has a matching candle.
  */
 export function evaluatePortfolioReplay({
   observations,
   candles,
+  fundingRates = [],
   horizonBars = 4,
   initialCapital = 10_000,
   maxConcurrentPositions = 4,
   feeRatePerSide = 0.0005,
   slippageRatePerSide = 0.0002,
 }) {
-  if (!Array.isArray(observations) || !Array.isArray(candles)) {
-    throw new TypeError('observations and candles must be arrays');
+  if (!Array.isArray(observations) || !Array.isArray(candles) || !Array.isArray(fundingRates)) {
+    throw new TypeError('observations, candles and fundingRates must be arrays');
   }
   if (!Number.isInteger(horizonBars) || horizonBars < 1 || horizonBars > 96) {
     throw new RangeError('horizonBars must be an integer from 1 to 96');
@@ -42,6 +45,21 @@ export function evaluatePortfolioReplay({
   const byOpen = new Map(orderedCandles.map((c) => [c.openTime, c]));
   const byClose = new Map(orderedCandles.map((c) => [c.closeTime, c]));
   const candleIndex = new Map(orderedCandles.map((c, i) => [c.openTime, i]));
+  const byCandleId = new Map(orderedCandles.map((c) => [c.candleId, c]));
+  const orderedFunding = fundingRates
+    .filter((rate) => rate.instrument === INSTRUMENT && rate.symbol === SYMBOL)
+    .map((rate) => ({
+      ...rate,
+      fundingTimeMs: Date.parse(rate.fundingTime),
+      realizedRate: finite(rate.realizedRate, 'realized funding rate'),
+    }))
+    .sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
+  if (orderedFunding.some((rate) => !Number.isFinite(rate.fundingTimeMs))) {
+    throw new TypeError('Invalid fundingTime');
+  }
+  const fundingStartMs = orderedFunding[0]?.fundingTimeMs ?? null;
+  const fundingEndMs = orderedFunding[orderedFunding.length - 1]?.fundingTimeMs ?? null;
+
   const byModel = new Map();
   for (const observation of observations) {
     if (observation.symbol !== SYMBOL || observation.interval !== INTERVAL) continue;
@@ -52,7 +70,7 @@ export function evaluatePortfolioReplay({
     }
     const model = String(observation.modelSha256 ?? '');
     if (!/^[a-f0-9]{64}$/.test(model)) throw new TypeError('Invalid model SHA-256');
-    const signal = orderedCandles.find((c) => c.candleId === observation.candleId);
+    const signal = byCandleId.get(observation.candleId);
     if (!signal || signal.sourceHash !== observation.candleHash || signal.closeTime !== observation.candleCloseTime) continue;
     const direction = probability >= threshold ? 1 : probability <= 1 - threshold ? -1 : 0;
     if (!byModel.has(model)) byModel.set(model, []);
@@ -83,12 +101,14 @@ export function evaluatePortfolioReplay({
     const active = [];
     const tradeResults = [];
     let realizedPnl = 0;
+    let fundingPnlKnown = 0;
+    let fundingCoverageComplete = orderedFunding.length > 0;
     let peakEquity = capital;
     let maxDrawdown = 0;
     let maxConcurrentObserved = 0;
     let accepted = 0;
     let capacityRejected = 0;
-    let pending = signals.filter((item) => {
+    const pending = signals.filter((item) => {
       if (!item.direction) return false;
       const entryTime = item.signal.closeTime;
       const entryIndex = candleIndex.get(entryTime);
@@ -96,7 +116,7 @@ export function evaluatePortfolioReplay({
       return !byOpen.has(entryTime) || !target
         || target.closeTime !== new Date(Date.parse(entryTime) + horizonBars * BAR_MS).toISOString();
     }).length;
-    let abstained = signals.filter((item) => item.direction === 0).length;
+    const abstained = signals.filter((item) => item.direction === 0).length;
     const notional = capital / maxConcurrentPositions;
     const roundTripCostRate = 2 * (fee + slippage);
 
@@ -107,7 +127,7 @@ export function evaluatePortfolioReplay({
           capacityRejected += 1;
           continue;
         }
-        active.push({ ...candidate, notional, entryCost: notional * (fee + slippage) });
+        active.push({ ...candidate, notional });
         accepted += 1;
       }
       maxConcurrentObserved = Math.max(maxConcurrentObserved, active.length);
@@ -115,9 +135,35 @@ export function evaluatePortfolioReplay({
       const closing = active.filter((position) => position.targetTime === candle.closeTime);
       for (const position of closing) {
         const grossReturn = position.direction * (position.exitPrice / position.entryPrice - 1);
-        const netPnl = position.notional * grossReturn - position.notional * roundTripCostRate;
-        realizedPnl += netPnl;
-        tradeResults.push({ netPnl, netReturn: netPnl / position.notional, direction: position.direction });
+        const netPnlBeforeFunding = position.notional * grossReturn - position.notional * roundTripCostRate;
+        const entryMs = Date.parse(position.entryTime);
+        const exitMs = Date.parse(position.targetTime);
+        let tradeFundingPnl = 0;
+        let fundingMarkMissing = false;
+        for (const rate of orderedFunding) {
+          if (rate.fundingTimeMs <= entryMs || rate.fundingTimeMs > exitMs) continue;
+          const fundingCandle = byClose.get(rate.fundingTime);
+          if (!fundingCandle) {
+            fundingMarkMissing = true;
+            continue;
+          }
+          // Linear USDT swap: keep base quantity fixed, value it at the
+          // 15m close proxy, then apply the realized settlement rate.
+          const positionValueAtSettlement = position.notional * (fundingCandle.close / position.entryPrice);
+          tradeFundingPnl -= position.direction * positionValueAtSettlement * rate.realizedRate;
+        }
+        const tradeCovered = fundingStartMs !== null
+          && entryMs >= fundingStartMs
+          && exitMs <= fundingEndMs
+          && !fundingMarkMissing;
+        if (!tradeCovered) fundingCoverageComplete = false;
+        fundingPnlKnown += tradeFundingPnl;
+        realizedPnl += netPnlBeforeFunding;
+        tradeResults.push({
+          netPnl: netPnlBeforeFunding,
+          fundingPnlEstimate: tradeFundingPnl,
+          fundingCoverageComplete: tradeCovered,
+        });
       }
       for (let i = active.length - 1; i >= 0; i--) {
         if (active[i].targetTime === candle.closeTime) active.splice(i, 1);
@@ -135,6 +181,7 @@ export function evaluatePortfolioReplay({
       maxDrawdown = Math.max(maxDrawdown, drawdown);
     }
 
+    if (!tradeResults.length) fundingCoverageComplete = false;
     const wins = tradeResults.filter((trade) => trade.netPnl > 0);
     const gains = wins.reduce((sum, trade) => sum + trade.netPnl, 0);
     const losses = -tradeResults.filter((trade) => trade.netPnl < 0).reduce((sum, trade) => sum + trade.netPnl, 0);
@@ -154,11 +201,17 @@ export function evaluatePortfolioReplay({
       finalEquity,
       maxDrawdown,
       maxConcurrentPositionsObserved: maxConcurrentObserved,
+      fundingCoverageComplete,
+      fundingRecordsAvailable: orderedFunding.length,
+      fundingPnlEstimate: fundingPnlKnown,
+      fundingAdjustedNetPnlEstimate: fundingCoverageComplete ? realizedPnl + fundingPnlKnown : null,
     });
   }
 
+  const fundingIncluded = models.length > 0 && models.every((model) => model.fundingCoverageComplete);
   return {
     symbol: SYMBOL,
+    instrument: INSTRUMENT,
     interval: INTERVAL,
     evaluation: 'fixed_notional_overlapping_portfolio_replay',
     horizonBars,
@@ -169,8 +222,15 @@ export function evaluatePortfolioReplay({
     exitPricePolicy: 'close_of_exact_horizon_candle',
     feeRatePerSide: fee,
     slippageRatePerSide: slippage,
-    fundingIncluded: false,
-    fundingNote: 'Funding is deliberately excluded until timestamped historical funding rates and settlement rules are integrated.',
+    fundingIncluded,
+    fundingCoverageStatus: fundingIncluded ? 'complete_for_settled_trades' : orderedFunding.length ? 'partial_or_unavailable' : 'unavailable',
+    fundingRecordsAvailable: orderedFunding.length,
+    fundingCoverageStart: orderedFunding[0]?.fundingTime ?? null,
+    fundingCoverageEnd: orderedFunding[orderedFunding.length - 1]?.fundingTime ?? null,
+    fundingRateField: 'realizedRate_only',
+    fundingPricePolicy: '15m_candle_close_proxy_at_exact_funding_timestamp_not_exchange_mark_price',
+    fundingSettlementRule: 'fundingTime strictly after entry and at or before exit',
+    fundingNote: 'Funding PnL is an estimate using OKX realized rates and a 15m close proxy. Funding-adjusted net PnL is withheld unless stored funding timestamps bracket every settled trade and every funding event has an exact matching candle.',
     leverage: 1,
     reinvestment: false,
     historicalHoldoutAccessed: false,
