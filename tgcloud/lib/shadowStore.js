@@ -461,7 +461,7 @@ export async function startOpenInterestRecovery({
   const recoveryId = `GRAMUSDT:15m:${olderObservedAt}:${newerObservedAt}`;
   const existing = await db.select().from(openInterestRecoveryState)
     .where(eq(openInterestRecoveryState.recoveryId, recoveryId)).get();
-  if (existing) return existing;
+  if (existing) return existing.status === 'pending' ? existing : null;
   try {
     await db.insert(openInterestRecoveryState).values({
       recoveryId,
