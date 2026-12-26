@@ -33,6 +33,8 @@
     $('collection').textContent = 'Доступно в Telegram';
     $('candles').textContent = '—';
     $('observations').textContent = '—';
+    $('open-interest-usd').textContent = '—';
+    $('open-interest-age').textContent = '—';
     $('probability').textContent = '—';
     for (const id of [
       'settled-observations', 'pending-observations', 'directional-trades',
@@ -73,6 +75,13 @@
               : 'Цикл завершён';
       $('signal').textContent = 'Отключены · режим наблюдения';
       $('observations').textContent = String(status.inferenceObservationCount ?? 0);
+      const openInterest = status.marketDataCollections?.openInterest;
+      $('open-interest-usd').textContent = openInterest?.openInterestUsd == null
+        ? 'Нет данных'
+        : `${Number(openInterest.openInterestUsd).toLocaleString('ru-RU', { maximumFractionDigits: 0 })} USD`;
+      $('open-interest-age').textContent = openInterest?.ageMinutes == null
+        ? (openInterest?.status === 'unavailable' ? 'Пока недоступно' : '—')
+        : `${openInterest.ageMinutes} мин · ${openInterest.status === 'fresh' ? 'свежее' : 'устарело'}`;
       $('probability').textContent = status.lastInference
         ? percent(status.lastInference.probabilityUp)
         : '—';

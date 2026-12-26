@@ -90,3 +90,19 @@ permissions.
 - The separate gramCandleRecovery task makes at most one bounded history-candles request per run (100 rows), persists confirmed candles with immutable source hashes, and moves its cursor backward page by page.
 - Recovery status is exposed separately from the inference heartbeat. A recovery gap does not promote a model, create forecasts, or enable orders.
 - This is outage recovery, not an automatic initial historical backfill. It does not alter the GRAMUSDT-only research boundary.
+
+
+## Open interest research collection (2026-12-26)
+
+- A separate scheduled collector requests OKX contract open-interest history for
+  GRAM-USDT-SWAP only, at 15m resolution, with a maximum of 100 rows per call.
+- Preserve the exchange's contract, base-currency, and USD-denominated values
+  as separate raw measures; do not infer position direction from open interest.
+- Store exchange timestamps, the complete raw row, and an immutable source
+  hash. Collection is observational and is not an inference input until a
+  separate out-of-sample feature ablation supports it.
+- Status reports sample count and freshness independently of the core model
+  heartbeat. Empty history is reported as no data; API errors remain visible
+  in task execution.
+- This collector does not add another tradable asset, generate forecasts, or
+  enable real orders.

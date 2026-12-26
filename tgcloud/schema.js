@@ -134,3 +134,21 @@ export const candleRecoveryState = table('candle_recovery_state', {
   byStatusUpdated: index('idx_candle_recovery_status_updated').on(t.status, t.updatedAt),
   bySymbolInterval: index('idx_candle_recovery_symbol_interval').on(t.symbol, t.interval),
 }));
+
+
+export const openInterestSamples = table('open_interest_samples', {
+  openInterestId: text('open_interest_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  instrument: text('instrument').notNull(),
+  interval: text('interval').notNull(),
+  observedAt: text('observed_at').notNull(),
+  openInterestContracts: real('open_interest_contracts').notNull(),
+  openInterestBase: real('open_interest_base').notNull(),
+  openInterestUsd: real('open_interest_usd').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  rawPayload: json('raw_payload').notNull(),
+  retrievedAt: integer('retrieved_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byObservedAt: index('idx_open_interest_observed_at').on(t.observedAt),
+  byInstrumentInterval: index('idx_open_interest_instrument_interval').on(t.instrument, t.interval),
+}));

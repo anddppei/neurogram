@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, desc, eq, gte, lte } from 'sdk/db';
-import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestSamples, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
@@ -374,4 +374,70 @@ export async function recordSystemRun({
   await db.insert(systemRuns).values({
     runId, startedAt, finishedAt, status, details,
   }).run();
+}
+
+
+export async function persistOpenInterestSamples(samples, retrievedAt = new Date()) {
+  if (!Array.isArray(samples) || samples.length === 0) return 0;
+  const ordered = [...samples].sort((a, b) => a.timestampMs - b.timestampMs);
+  const first = ordered[0].observedAt;
+  const last = ordered[ordered.length - 1].observedAt;
+  const existing = await db.select().from(openInterestSamples)
+    .where(and(gte(openInterestSamples.observedAt, first), lte(openInterestSamples.observedAt, last)))
+    .all();
+  const byId = new Map(existing.map((row) => [row.openInterestId, row]));
+  const rowsToInsert = [];
+
+  for (const sample of ordered) {
+    const prior = byId.get(sample.openInterestId);
+    if (prior) {
+      if (prior.sourceHash !== sample.sourceHash
+          || prior.openInterestContracts !== sample.openInterestContracts
+          || prior.openInterestBase !== sample.openInterestBase
+          || prior.openInterestUsd !== sample.openInterestUsd) {
+        throw new Error(`Immutable OKX open-interest sample changed: ${sample.openInterestId}`);
+      }
+      continue;
+    }
+    rowsToInsert.push({
+      openInterestId: sample.openInterestId,
+      symbol: sample.symbol,
+      instrument: sample.instrument,
+      interval: sample.interval,
+      observedAt: sample.observedAt,
+      openInterestContracts: sample.openInterestContracts,
+      openInterestBase: sample.openInterestBase,
+      openInterestUsd: sample.openInterestUsd,
+      sourceHash: sample.sourceHash,
+      rawPayload: sample.rawPayload,
+      retrievedAt,
+    });
+  }
+
+  let inserted = 0;
+  for (let offset = 0; offset < rowsToInsert.length; offset += 40) {
+    const batch = rowsToInsert.slice(offset, offset + 40);
+    try {
+      await db.insert(openInterestSamples).values(batch).run();
+      inserted += batch.length;
+    } catch (error) {
+      const raced = await db.select().from(openInterestSamples)
+        .where(and(gte(openInterestSamples.observedAt, first), lte(openInterestSamples.observedAt, last)))
+        .all();
+      const racedById = new Map(raced.map((row) => [row.openInterestId, row]));
+      const missing = [];
+      for (const row of batch) {
+        const prior = racedById.get(row.openInterestId);
+        if (prior && prior.sourceHash !== row.sourceHash) {
+          throw new Error(`Immutable OKX open-interest sample changed: ${row.openInterestId}`);
+        }
+        if (!prior) missing.push(row);
+      }
+      if (missing.length) {
+        await db.insert(openInterestSamples).values(missing).run();
+        inserted += missing.length;
+      }
+    }
+  }
+  return inserted;
 }

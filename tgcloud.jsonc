@@ -20,6 +20,10 @@
     "gramusdt-candle-recovery": {
       "task": "gramCandleRecovery",
       "cron": "*/15 * * * *"
+    },
+    "gramusdt-open-interest-collection": {
+      "task": "gramOpenInterestResearch",
+      "cron": "*/15 * * * *"
     }
   }
 }
