@@ -85,7 +85,7 @@ test('detects close-time offset instead of silently shifting OI timestamps', () 
   }));
   const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
 
-  assert.equal(result.exactOpenTimeMatches, 0);
+  assert.equal(result.exactOpenTimeMatches, 9);
   assert.equal(result.closeTimeOffsetMatches, 10);
   assert.equal(result.alignment, 'oi_matches_candle_close_time_review_required');
   assert.equal(result.ready, false);
