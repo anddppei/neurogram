@@ -8,6 +8,7 @@ from .research import create_dataset_snapshot, run_research
 from .training import train_experiment
 from .btc_context import create_btc_context_snapshot
 from .btc_experiment import run_btc_context_comparison
+from .btc_regime import run_btc_regime_study
 
 
 def main():
@@ -47,6 +48,12 @@ def main():
     btc_compare.add_argument("--dataset", default="artifacts/datasets/gram-btc-context")
     btc_compare.add_argument("--output", default="artifacts/btc-context-comparison")
     btc_compare.add_argument("--seed", type=int, default=42)
+    btc_regime = sub.add_parser(
+        "btc-regime-study",
+        help="Evaluate a fixed causal BTC stress gate for GRAMUSDT using pre-holdout data only",
+    )
+    btc_regime.add_argument("--dataset", default="artifacts/datasets/gram-btc-context")
+    btc_regime.add_argument("--output", default="artifacts/btc-regime-study")
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -94,6 +101,11 @@ def main():
     elif args.command == "btc-context-compare":
         result = run_btc_context_comparison(
             dataset_dir=args.dataset, output_dir=args.output, seed=args.seed,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "btc-regime-study":
+        result = run_btc_regime_study(
+            dataset_dir=args.dataset, output_dir=args.output,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "ppo-research":

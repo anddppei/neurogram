@@ -1,0 +1,59 @@
+name: BTC Regime Filter Study
+
+on:
+  workflow_dispatch:
+    inputs:
+      context_run_id:
+        description: "Successful frozen BTC Context Dataset workflow run ID"
+        required: true
+        default: "51917939909"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: btc-regime-filter-study
+  cancel-in-progress: false
+
+jobs:
+  evaluate-fixed-regime-filter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Download frozen paired BTC context snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: neurogram-gram-btc-context-${{ inputs.context_run_id }}
+          path: artifacts/datasets/gram-btc-context
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.context_run_id }}
+
+      - name: Verify dataset and evaluate fixed BTC regime gate
+        run: |
+          neurogram btc-regime-study \
+            --dataset artifacts/datasets/gram-btc-context \
+            --output artifacts/btc-regime-study
+
+      - name: Upload BTC regime study report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurogram-btc-regime-study-${{ github.run_id }}
+          path: artifacts/btc-regime-study/
+          if-no-files-found: error
+          retention-days: 90
