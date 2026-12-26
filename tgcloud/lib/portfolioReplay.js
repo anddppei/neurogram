@@ -214,7 +214,7 @@ export function evaluatePortfolioReplay({
     });
   }
 
-  const fundingIncluded = models.length > 0 && models.every((model) => model.fundingCoverageComplete);
+  const fundingCoverageComplete = models.length > 0 && models.every((model) => model.fundingCoverageComplete);
   return {
     symbol: SYMBOL,
     instrument: INSTRUMENT,
@@ -228,8 +228,10 @@ export function evaluatePortfolioReplay({
     exitPricePolicy: 'close_of_exact_horizon_candle',
     feeRatePerSide: fee,
     slippageRatePerSide: slippage,
-    fundingIncluded,
-    fundingCoverageStatus: fundingIncluded ? 'complete_for_settled_trades' : orderedFunding.length ? 'partial_or_unavailable' : 'unavailable',
+    fundingIncluded: false,
+    fundingAdjustedEstimateAvailable: fundingCoverageComplete,
+    fundingCoverageComplete,
+    fundingCoverageStatus: fundingCoverageComplete ? 'complete_for_settled_trades' : orderedFunding.length ? 'partial_or_unavailable' : 'unavailable',
     fundingRecordsAvailable: orderedFunding.length,
     fundingCoverageStart: orderedFunding[0]?.fundingTime ?? null,
     fundingCoverageEnd: orderedFunding[orderedFunding.length - 1]?.fundingTime ?? null,
