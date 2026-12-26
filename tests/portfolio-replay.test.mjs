@@ -60,7 +60,7 @@ test('portfolio replay uses next-open execution and exact horizon close, includi
     initialCapital: 1000, maxConcurrentPositions: 1,
     feeRatePerSide: 0.001, slippageRatePerSide: 0.001,
   });
-  const gross = candles[5].close / candles[1].open - 1;
+  const gross = candles[4].close / candles[1].open - 1;
   const expected = 1000 * gross - 1000 * 0.004;
   assert.ok(Math.abs(result.models[0].netPnl - expected) < 1e-9);
   assert.equal(result.models[0].settledTrades, 1);
