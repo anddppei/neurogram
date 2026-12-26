@@ -19,6 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 rl = ["gymnasium>=1.0", "stable-baselines3>=2.4"]
+ml = ["xgboost>=2.1", "catboost>=1.2"]
 
 [project.scripts]
 neurogram = "neurogram.cli:main"
