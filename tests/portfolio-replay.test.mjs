@@ -95,7 +95,8 @@ test('realized funding estimates charge positive-rate longs and credit positive-
   assert.ok(Math.abs(short.fundingPnlEstimate - positionValue * 0.001) < 1e-9);
   assert.equal(long.fundingCoverageComplete, true);
   assert.equal(short.fundingCoverageComplete, true);
-  assert.equal(result.fundingIncluded, true);
+  assert.equal(result.fundingIncluded, false);
+  assert.equal(result.fundingAdjustedEstimateAvailable, true);
 });
 
 test('funding-adjusted PnL is withheld when funding history does not bracket the trade', () => {
@@ -109,6 +110,7 @@ test('funding-adjusted PnL is withheld when funding history does not bracket the
   assert.equal(result.models[0].fundingCoverageComplete, false);
   assert.equal(result.models[0].fundingAdjustedNetPnlEstimate, null);
   assert.equal(result.fundingIncluded, false);
+  assert.equal(result.fundingAdjustedEstimateAvailable, false);
 });
 
 test('portfolio replay validates scope and risk parameters', () => {
