@@ -1,18 +1,51 @@
 import { db } from 'sdk';
-import { and, asc, eq, gte, lte } from 'sdk/db';
-import { fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { and, asc, desc, eq, gte, lte } from 'sdk/db';
+import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
-  const first = candles[0].openTime;
-  const last = candles[candles.length - 1].openTime;
+  const ordered = [...candles].sort((a, b) => a.openTimeMs - b.openTimeMs);
+  const first = ordered[0].openTime;
+  const last = ordered[ordered.length - 1].openTime;
+
+  // Detect a discontinuity before writing the newest batch. Recovery is
+  // deliberately separate from inference and advances one bounded page/run.
+  const latestStored = await db.select().from(marketCandles)
+    .orderBy(desc(marketCandles.openTime)).limit(1).get();
+  if (latestStored) {
+    const gapMs = Date.parse(first) - Date.parse(latestStored.openTime);
+    if (gapMs > 15 * 60 * 1000) {
+      const recoveryId = `GRAMUSDT:15m:${latestStored.openTime}:${first}`;
+      const existingRecovery = await db.select().from(candleRecoveryState)
+        .where(eq(candleRecoveryState.recoveryId, recoveryId)).get();
+      if (!existingRecovery) {
+        try {
+          await db.insert(candleRecoveryState).values({
+            recoveryId,
+            symbol: 'GRAMUSDT',
+            interval: '15m',
+            targetOpenTime: latestStored.openTime,
+            cursorOpenTime: first,
+            status: 'pending',
+            lastPageCount: 0,
+            updatedAt: retrievedAt,
+          }).run();
+        } catch (error) {
+          const raced = await db.select().from(candleRecoveryState)
+            .where(eq(candleRecoveryState.recoveryId, recoveryId)).get();
+          if (!raced) throw error;
+        }
+      }
+    }
+  }
+
   const existing = await db.select().from(marketCandles)
     .where(and(gte(marketCandles.openTime, first), lte(marketCandles.openTime, last)))
     .all();
   const byId = new Map(existing.map((row) => [row.candleId, row]));
-  let inserted = 0;
+  const rowsToInsert = [];
 
-  for (const candle of candles) {
+  for (const candle of ordered) {
     const prior = byId.get(candle.candleId);
     if (prior) {
       if (prior.sourceHash !== candle.sourceHash) {
@@ -20,31 +53,66 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
       }
       continue;
     }
+    rowsToInsert.push({
+      candleId: candle.candleId,
+      symbol: candle.symbol,
+      interval: candle.interval,
+      openTime: candle.openTime,
+      closeTime: candle.closeTime,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      volume: candle.volume,
+      quoteVolume: candle.quoteVolume,
+      sourceHash: candle.sourceHash,
+      rawPayload: candle.rawPayload,
+      retrievedAt,
+    });
+  }
+
+  let inserted = 0;
+  for (let offset = 0; offset < rowsToInsert.length; offset += 40) {
+    const batch = rowsToInsert.slice(offset, offset + 40);
     try {
-      await db.insert(marketCandles).values({
-        candleId: candle.candleId,
-        symbol: candle.symbol,
-        interval: candle.interval,
-        openTime: candle.openTime,
-        closeTime: candle.closeTime,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close,
-        volume: candle.volume,
-        quoteVolume: candle.quoteVolume,
-        sourceHash: candle.sourceHash,
-        rawPayload: candle.rawPayload,
-        retrievedAt,
-      }).run();
-      inserted += 1;
+      await db.insert(marketCandles).values(batch).run();
+      inserted += batch.length;
     } catch (error) {
       const raced = await db.select().from(marketCandles)
-        .where(eq(marketCandles.candleId, candle.candleId)).get();
-      if (!raced || raced.sourceHash !== candle.sourceHash) throw error;
+        .where(and(gte(marketCandles.openTime, first), lte(marketCandles.openTime, last)))
+        .all();
+      const racedById = new Map(raced.map((row) => [row.candleId, row]));
+      const missing = [];
+      for (const row of batch) {
+        const prior = racedById.get(row.candleId);
+        if (prior && prior.sourceHash !== row.sourceHash) {
+          throw new Error(`Immutable OKX candle changed: ${row.candleId}`);
+        }
+        if (!prior) missing.push(row);
+      }
+      if (missing.length) {
+        await db.insert(marketCandles).values(missing).run();
+        inserted += missing.length;
+      }
     }
   }
   return inserted;
+}
+
+export async function getNextCandleRecovery() {
+  return db.select().from(candleRecoveryState)
+    .where(eq(candleRecoveryState.status, 'pending'))
+    .orderBy(asc(candleRecoveryState.updatedAt))
+    .limit(1).get();
+}
+
+export async function updateCandleRecovery({
+  recoveryId, cursorOpenTime, status, lastPageCount, updatedAt = new Date(),
+}) {
+  await db.update(candleRecoveryState)
+    .set({ cursorOpenTime, status, lastPageCount, updatedAt })
+    .where(eq(candleRecoveryState.recoveryId, recoveryId))
+    .run();
 }
 
 
