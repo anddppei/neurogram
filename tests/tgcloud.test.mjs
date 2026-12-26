@@ -358,3 +358,51 @@ test('new GRU-16 candidate e3df98 matches PyTorch end-to-end on real GRAMUSDT 15
   assert.equal(actual.realOrdersEnabled, false);
   assert.equal(actual.state, 'research_inference_only');
 });
+
+
+import { evaluatePaperHeartbeat } from '../tgcloud/lib/heartbeat.js';
+
+test('paper heartbeat requires a fresh successful cycle, observation, and candle', () => {
+  const nowMs = Date.parse('2026-12-26T12:00:00.000Z');
+  const healthy = evaluatePaperHeartbeat({
+    nowMs,
+    latestRun: { status: 'success', finishedAt: new Date(nowMs - 5 * 60_000) },
+    latestInference: { candleCloseTime: new Date(nowMs - 15 * 60_000).toISOString() },
+    latestCandle: { closeTime: new Date(nowMs - 15 * 60_000).toISOString() },
+  });
+  assert.equal(healthy.status, 'healthy');
+  assert.equal(healthy.healthy, true);
+  assert.equal(healthy.realOrdersEnabled, false);
+  assert.equal(healthy.forecastCreationEnabled, false);
+
+  const staleCycle = evaluatePaperHeartbeat({
+    nowMs,
+    latestRun: { status: 'success', finishedAt: new Date(nowMs - 31 * 60_000) },
+    latestInference: { candleCloseTime: new Date(nowMs - 15 * 60_000).toISOString() },
+    latestCandle: { closeTime: new Date(nowMs - 15 * 60_000).toISOString() },
+  });
+  assert.equal(staleCycle.status, 'stale');
+  assert.equal(staleCycle.cycle.status, 'stale');
+});
+
+test('paper heartbeat surfaces failed, missing, and clock-skewed signals', () => {
+  const nowMs = Date.parse('2026-12-26T12:00:00.000Z');
+  const failed = evaluatePaperHeartbeat({
+    nowMs,
+    latestRun: { status: 'failed', finishedAt: new Date(nowMs - 1_000) },
+    latestInference: null,
+    latestCandle: null,
+  });
+  assert.equal(failed.status, 'cycle_failed');
+  assert.equal(failed.observation.status, 'missing');
+  assert.equal(failed.candle.status, 'missing');
+
+  const skew = evaluatePaperHeartbeat({
+    nowMs,
+    latestRun: { status: 'success', finishedAt: new Date(nowMs + 60_000) },
+    latestInference: { candleCloseTime: new Date(nowMs - 60_000).toISOString() },
+    latestCandle: { closeTime: new Date(nowMs - 60_000).toISOString() },
+  });
+  assert.equal(skew.cycle.status, 'clock_skew');
+  assert.equal(skew.status, 'stale');
+});
