@@ -83,3 +83,21 @@ def test_study_rejects_gapped_15m_candles(tmp_path):
     frame.to_csv(source, index=False)
     with pytest.raises(ValueError, match="contiguous 15m"):
         run_triple_barrier_cost_study(str(source), str(tmp_path / "out"))
+
+
+
+def test_study_does_not_inspect_corrupted_excluded_tail(tmp_path):
+    source = tmp_path / "gram.csv"
+    frame = _candles(6000)
+    cutoff = 4200
+    frame.loc[cutoff:, "open_time"] = frame.loc[cutoff - 1, "open_time"]
+    frame.loc[cutoff:, ["open", "high", "low", "close"]] = 0.0
+    frame.loc[cutoff:, "volume"] = -1.0
+    frame.to_csv(source, index=False)
+
+    result = run_triple_barrier_cost_study(
+        str(source), str(tmp_path / "study"),
+    )
+
+    assert result["data"]["pre_holdout_rows_before_feature_engineering"] == cutoff
+    assert result["safety"]["real_orders_enabled"] is False
