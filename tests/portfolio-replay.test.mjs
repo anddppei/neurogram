@@ -91,8 +91,8 @@ test('realized funding estimates charge positive-rate longs and credit positive-
   const short = result.models.find((model) => model.modelSha256 === 'c'.repeat(64));
   const fundingMark = candles[2].close;
   const positionValue = 1000 * fundingMark / candles[1].open;
-  assert.ok(Math.abs(long.fundingPnlEstimate + positionValue * 0.001) < 1e-9);
-  assert.ok(Math.abs(short.fundingPnlEstimate - positionValue * 0.001) < 1e-9);
+  assert.ok(Math.abs(long.observedFundingPnlEstimate + positionValue * 0.001) < 1e-9);
+  assert.ok(Math.abs(short.observedFundingPnlEstimate - positionValue * 0.001) < 1e-9);
   assert.equal(long.fundingWindowBracketsTrades, true);
   assert.equal(short.fundingWindowBracketsTrades, true);
   assert.equal(long.fundingCoverageVerified, false);
