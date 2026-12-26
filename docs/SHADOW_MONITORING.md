@@ -98,6 +98,9 @@ permissions.
   GRAM-USDT-SWAP only, at 15m resolution, with a maximum of 100 rows per call.
 - Preserve the exchange's contract, base-currency, and USD-denominated values
   as separate raw measures; do not infer position direction from open interest.
+- Treat the newest 15m point as provisional: OKX may revise it while its interval
+  is forming. Persist only points older than the current 15m bucket, with a
+  one-minute grace period, so immutable records are not overwritten.
 - Store exchange timestamps, the complete raw row, and an immutable source
   hash. Collection is observational and is not an inference input until a
   separate out-of-sample feature ablation supports it.
