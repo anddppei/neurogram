@@ -115,6 +115,7 @@ class GramPaperTradingEnv(_EnvBase):
 
 
 def _evaluate(model, features: np.ndarray, closes: np.ndarray) -> dict:
+    """Evaluate one continuous validation segment; PF is explicitly bar-based."""
     env = GramPaperTradingEnv(features, closes)
     observation, _ = env.reset(seed=0)
     returns = []
@@ -125,21 +126,53 @@ def _evaluate(model, features: np.ndarray, closes: np.ndarray) -> dict:
         observation, _reward, terminated, _truncated, info = env.step(int(action))
         returns.append(info["net_return"])
         actions.append(int(action) - 1)
+
     values = np.asarray(returns, dtype=float)
+    action_values = np.asarray(actions, dtype=int)
     equity = np.cumprod(1.0 + values)
     peaks = np.maximum.accumulate(np.r_[1.0, equity])[1:]
     gains = values[values > 0].sum()
     losses = -values[values < 0].sum()
+    transitions = np.diff(np.r_[0, action_values, 0])
+    turnover_units = int(np.abs(transitions).sum())
+    cost_fraction = float(turnover_units * env.cost_per_side)
+
+    # Same one-bar simulator and costs for a passive long benchmark.
+    buy_hold_returns = closes[1:] / closes[:-1] - 1.0
+    buy_hold_returns = np.asarray(buy_hold_returns, dtype=float).copy()
+    buy_hold_returns[0] -= env.cost_per_side
+    buy_hold_returns[-1] -= env.cost_per_side
+    buy_hold_equity = np.cumprod(1.0 + buy_hold_returns)
+    buy_hold_peaks = np.maximum.accumulate(np.r_[1.0, buy_hold_equity])[1:]
+
+    bar_profit_factor = (
+        float(gains / losses) if losses > 0 else (999.0 if gains > 0 else 0.0)
+    )
     return {
         "bars": int(len(values)),
-        "position_changes": int(np.count_nonzero(np.diff(np.asarray(actions), prepend=0))),
+        "position_changes_including_final_close": int(np.count_nonzero(transitions)),
+        "turnover_units_including_final_close": turnover_units,
+        "estimated_cost_fraction": cost_fraction,
         "net_return": float(equity[-1] - 1.0),
-        "profit_factor": float(gains / losses) if losses > 0 else (999.0 if gains > 0 else 0.0),
+        "profit_factor": bar_profit_factor,
+        "profit_factor_definition": "sum of positive per-bar net returns / absolute sum of negative per-bar net returns; not trade-level PF",
         "max_drawdown": float(np.max(1.0 - equity / peaks)),
-        "long_fraction": float(np.mean(np.asarray(actions) == 1)),
-        "short_fraction": float(np.mean(np.asarray(actions) == -1)),
-        "flat_fraction": float(np.mean(np.asarray(actions) == 0)),
+        "long_fraction": float(np.mean(action_values == 1)),
+        "short_fraction": float(np.mean(action_values == -1)),
+        "flat_fraction": float(np.mean(action_values == 0)),
+        "benchmarks": {
+            "always_flat_net_return": 0.0,
+            "buy_and_hold_net_return": float(buy_hold_equity[-1] - 1.0),
+            "buy_and_hold_max_drawdown": float(np.max(1.0 - buy_hold_equity / buy_hold_peaks)),
+        },
     }
+
+
+def _require_contiguous_rows(mask: np.ndarray, label: str) -> None:
+    """Prevent silently treating separated candles as adjacent environment steps."""
+    positions = np.flatnonzero(mask)
+    if len(positions) > 1 and np.any(np.diff(positions) != 1):
+        raise ValueError(f"{label} feature rows contain gaps; refusing non-contiguous transitions")
 
 
 def train_ppo_research(
@@ -177,6 +210,8 @@ def train_ppo_research(
     close = raw["close"].to_numpy(dtype=np.float64)
     train_mask = valid & (np.arange(len(raw)) < split)
     validation_mask = valid & (np.arange(len(raw)) >= split)
+    _require_contiguous_rows(train_mask, "training")
+    _require_contiguous_rows(validation_mask, "validation")
     if train_mask.sum() < 500 or validation_mask.sum() < 100:
         raise ValueError("insufficient feature-ready train or validation rows")
     scaler = StandardScaler().fit(x[train_mask])
