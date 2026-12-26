@@ -81,3 +81,12 @@ therefore retain the original OKX candle payload or canonical candle hash,
 source timestamps, retrieval metadata, and append-only pending/settled events.
 It must enforce unique IDs and prohibit updates/deletes through its storage
 permissions.
+
+
+## Candle gap recovery (2026-12-26)
+
+- The core 15m inference task continues to fetch only the latest confirmed candles and never waits for historical recovery.
+- Before persisting a new latest-candle batch, the collector detects whether the first fetched candle starts more than one 15m interval after the newest previously stored candle. A durable recovery cursor is created for that gap.
+- The separate gramCandleRecovery task makes at most one bounded history-candles request per run (100 rows), persists confirmed candles with immutable source hashes, and moves its cursor backward page by page.
+- Recovery status is exposed separately from the inference heartbeat. A recovery gap does not promote a model, create forecasts, or enable orders.
+- This is outage recovery, not an automatic initial historical backfill. It does not alter the GRAMUSDT-only research boundary.
