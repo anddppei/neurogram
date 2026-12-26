@@ -4,20 +4,24 @@ The Telegram Mini App's **Проверить и выгрузить датасе�
 `getOpenInterestResearchDataset` Serverless endpoint. The endpoint reads only
 the project's stored GRAMUSDT 15m candles and GRAM-USDT-SWAP OI samples.
 
-## Alignment and quality rules
+## Causal availability and quality rules
 
-- Join OI observations to candles only when the OI timestamp exactly equals
-  the candle `open_time`.
-- Never forward-fill, interpolate, or silently shift OI timestamps.
-- If OI timestamps instead match candle close times, the endpoint reports
-  `oi_matches_candle_close_time_review_required` and withholds the CSV.
+- `observedAt` is the exchange observation timestamp; `retrievedAt` is when
+  the research system actually persisted the finalized observation.
+- A sample is assigned only to the first candle whose close time is at or
+  after `retrievedAt`. It can never be attached to a candle that had already
+  closed before the sample was available.
+- Each OI sample is used at most once. Missing intervals are never forward-
+  filled or interpolated.
+- Samples older than 30 minutes at the assigned candle close are withheld.
 - If OKX revised an observation, keep the latest retrieved revision for that
-  timestamp; the revision count remains visible in diagnostics.
-- The CSV is withheld until there is one contiguous run of at least 3,000
-  aligned 15-minute rows. A total of 3,000 scattered rows is not sufficient.
+  observation timestamp; the revision count remains visible in diagnostics.
+- The CSV is withheld until one contiguous run of at least 3,000
+  causally-aligned 15-minute rows exists. A total of 3,000 scattered rows is
+  not sufficient.
 - Export is capped at the latest 6,000 rows of the longest contiguous run.
-- The export contains only the nine columns required by the offline volatility
-  study. It does not expose raw payloads or data for other instruments.
+- The CSV includes both OI observation and retrieval timestamps so availability
+  can be audited independently.
 
 The endpoint returns diagnostics by default. It includes the CSV only when the
 Telegram Mini App explicitly requests `includeCsv: true`. The Mini App's
