@@ -150,6 +150,41 @@
     }
   }
 
+  async function exportOpenInterestDataset() {
+    const button = $('export-oi');
+    button.disabled = true;
+    button.textContent = 'Проверяем выравнивание OI…';
+    $('oi-dataset-status').textContent = 'Проверяем целостность истории GRAMUSDT 15m…';
+    try {
+      const result = await callEndpoint('getOpenInterestResearchDataset');
+      const status = [
+        `Совпадений по времени открытия: ${result.exactOpenTimeMatches ?? 0}`,
+        `Максимальный непрерывный участок: ${result.longestContiguousRows ?? 0} / ${result.requiredContiguousRows ?? 3000}`,
+        `Ревизий OI: ${result.openInterestRevisionRows ?? 0}`,
+      ].join(' · ');
+      if (!result.ready || !result.csv) {
+        $('oi-dataset-status').textContent = `${status}. Выгрузка пока закрыта: нужны 3 000 последовательных точек без пропусков и с точным совпадением временных меток.`;
+        return;
+      }
+      const blob = new Blob([result.csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'gramusdt_15m_with_oi.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      $('oi-dataset-status').textContent = `Датасет выгружен: ${result.exportedRows} строк, ${result.startOpenTime} — ${result.endOpenTime}. ${status}`;
+    } catch (error) {
+      $('oi-dataset-status').textContent = `Не удалось проверить/выгрузить датасет: ${error.message}`;
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Проверить и выгрузить датасет OI';
+    }
+  }
+
   $('refresh').addEventListener('click', refresh);
+  $('export-oi').addEventListener('click', exportOpenInterestDataset);
   refresh();
 })();
