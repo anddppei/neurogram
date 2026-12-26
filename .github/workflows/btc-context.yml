@@ -1,0 +1,40 @@
+name: BTC Context Dataset
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Paired closed-candle history window in days
+        required: false
+        default: "190"
+permissions:
+  contents: read
+concurrency:
+  group: btc-context-dataset-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build-paired-context-dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Download paired closed-candle data and build context features
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          DAYS="\${{ inputs.days || '190' }}"
+          neurogram btc-context-data --days "$DAYS" --output artifacts/datasets/gram-btc-context
+      - name: Upload immutable paired research dataset
+        uses: actions/upload-artifact@v6
+        with:
+          name: neurogram-gram-btc-context-\${{ github.run_id }}
+          path: artifacts/datasets/gram-btc-context/
+          if-no-files-found: error
+          retention-days: 90
