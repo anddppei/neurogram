@@ -91,9 +91,15 @@ def build_btc_context_features(
             raise ValueError(f"{label} candle timestamps must be unique")
     gram = gram_candles[["open_time"]].copy()
     gram["open_time"] = pd.to_datetime(gram["open_time"], utc=True)
+    if not gram["open_time"].is_monotonic_increasing:
+        raise ValueError("GRAM candle timestamps must be chronological")
     btc = btc_candles[["open_time", "close", "volume"]].copy()
     btc["open_time"] = pd.to_datetime(btc["open_time"], utc=True)
     btc = btc.sort_values("open_time").set_index("open_time")
+    # Restore missing 15m slots before computing returns so a gap is never
+    # mistaken for a one-bar move.
+    full_index = pd.date_range(btc.index.min(), btc.index.max(), freq="15min", tz="UTC")
+    btc = btc.reindex(full_index)
     close = pd.to_numeric(btc["close"], errors="coerce")
     volume = pd.to_numeric(btc["volume"], errors="coerce")
     if (close.dropna() <= 0).any() or (volume.dropna() < 0).any():
