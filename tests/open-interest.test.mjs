@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchOpenInterestHistory, filterClosedOpenInterestSamples } from '../tgcloud/lib/okx.js';
+import { fetchOpenInterestHistory, filterClosedOpenInterestSamples, resolveOpenInterestStorageId } from '../tgcloud/lib/okx.js';
 
 const nowMs = 1_800_000_000_000;
 const BAR_MS = 15 * 60 * 1000;
@@ -117,5 +117,24 @@ test('open interest collector excludes the still-forming 15m point until the nex
   assert.deepEqual(
     filterClosedOpenInterestSamples(samples, afterNextInterval),
     samples,
+  );
+});
+
+
+test('open interest revisions are append-only and bounded to the recent mutable window', () => {
+  const sample = {
+    openInterestId: 'GRAM-USDT-SWAP:15m:1798307100000',
+    timestampMs: Date.parse('2026-12-26T17:45:00.000Z'),
+    sourceHash: 'new-hash',
+  };
+  const retrievedAt = new Date('2026-12-26T18:01:00.000Z');
+  const original = { openInterestId: sample.openInterestId, sourceHash: 'old-hash' };
+  assert.equal(resolveOpenInterestStorageId(sample, [], retrievedAt), sample.openInterestId);
+  assert.equal(resolveOpenInterestStorageId(sample, [ { ...original, sourceHash: 'new-hash' } ], retrievedAt), null);
+  assert.equal(resolveOpenInterestStorageId(sample, [original], retrievedAt), sample.openInterestId + ':new-hash');
+  assert.equal(resolveOpenInterestStorageId(sample, [original, { openInterestId: sample.openInterestId + ':new-hash', sourceHash: 'new-hash' }], retrievedAt), null);
+  assert.throws(
+    () => resolveOpenInterestStorageId(sample, [original], new Date('2026-12-26T19:00:01.000Z')),
+    /outside revision window/,
   );
 });
