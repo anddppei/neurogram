@@ -180,6 +180,8 @@ export function buildOpenInterestResearchDataset({ candles, openInterestSamples 
     lastOpenInterestObservedAt: oiTimes.length ? new Date(oiTimes[oiTimes.length - 1]).toISOString() : null,
     openInterestRevisionRows: Math.max(0, revisionRows),
     causallyAvailableRows: matched.length,
+    firstCausallyMatchedOpenTime: matched[0]?.open_time ?? null,
+    lastCausallyMatchedOpenTime: matched[matched.length - 1]?.open_time ?? null,
     longestContiguousRows: longestRun.length,
     skippedLateSamples,
     exportedRows: ready ? exportRows.length : 0,
