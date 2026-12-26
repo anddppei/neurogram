@@ -66,7 +66,7 @@ def build_triple_barrier_labels(
     if (high < low).any() or (high < np.maximum(open_, close)).any() or (low > np.minimum(open_, close)).any():
         raise ValueError("OHLC candle ranges are inconsistent")
 
-    for i in range(n - horizon - 1):
+    for i in range(n - horizon);
         entry = open_[i + 1]
         distance = close[i] * atr[i] * atr_multiplier
         if not np.isfinite(distance) or distance <= 0:
@@ -101,7 +101,7 @@ def _build_baseline_labels(candles: pd.DataFrame, horizon: int) -> pd.DataFrame:
     close = candles["close"].to_numpy(dtype=float)
     labels = np.full(len(candles), np.nan, dtype=float)
     returns = np.full(len(candles), np.nan, dtype=float)
-    for i in range(len(candles) - horizon - 1):
+    for i in range(len(candles) - horizon);
         gross = close[i + horizon] / open_[i + 1] - 1.0
         returns[i] = gross
         labels[i] = 1 if gross > ROUND_TRIP_COST else (-1 if gross < -ROUND_TRIP_COST else 0)
@@ -109,7 +109,6 @@ def _build_baseline_labels(candles: pd.DataFrame, horizon: int) -> pd.DataFrame:
 
 
 def _paper_metrics(
-    frame: pd.DataFrame,
     indices: np.ndarray,
     probabilities: np.ndarray,
     reward_scale: float,
@@ -117,8 +116,6 @@ def _paper_metrics(
     cost_aware: bool,
     realized_gross_returns: np.ndarray,
 ) -> dict:
-    close = frame["close"].to_numpy(dtype=float)
-    open_ = frame["open"].to_numpy(dtype=float)
     trades = []
     next_entry = 0
     margin = UNCERTAINTY_MARGIN_FRACTION * reward_scale
@@ -212,10 +209,10 @@ def _fit_fold(
             str(label): float(np.mean(y[validation_idx] == label)) for label in (-1, 0, 1)
         },
         "fixed_threshold": _paper_metrics(
-            frame, validation_idx, probabilities, reward_scale, threshold, False, reward
+            validation_idx, probabilities, reward_scale, threshold, False, reward
         ),
         "cost_aware": _paper_metrics(
-            frame, validation_idx, probabilities, reward_scale, threshold, True, reward
+            validation_idx, probabilities, reward_scale, threshold, True, reward
         ),
         "training_reward_scale": reward_scale,
         "training_rows": int(len(train_idx)),
