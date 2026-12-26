@@ -1,0 +1,58 @@
+name: GRAMUSDT PPO Paper Research
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ppo-research.yml"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Closed-candle history window in days
+        required: false
+        default: "190"
+      timesteps:
+        description: PPO training timesteps
+        required: false
+        default: "50000"
+      seed:
+        description: Reproducible PPO seed
+        required: false
+        default: "42"
+permissions:
+  contents: read
+concurrency:
+  group: gramusdt-ppo-paper-research
+  cancel-in-progress: false
+jobs:
+  train-ppo-paper-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install optional RL dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[rl]"
+      - name: Download GRAMUSDT candles and train isolated PPO
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          DAYS="${{ inputs.days || '190' }}"
+          TIMESTEPS="${{ inputs.timesteps || '50000' }}"
+          SEED="${{ inputs.seed || '42' }}"
+          echo "PPO paper research started: $(date -u +%FT%TZ); days=$DAYS; timesteps=$TIMESTEPS; seed=$SEED"
+          neurogram data download --days "$DAYS" --source okx
+          timeout --signal=TERM --kill-after=60s 100m neurogram ppo-research --data data/gramusdt_15m.csv --output artifacts/ppo-research --timesteps "$TIMESTEPS" --seed "$SEED"
+          echo "PPO paper research finished: $(date -u +%FT%TZ)"
+      - name: Upload PPO research artifact
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: neurogram-gramusdt-ppo-${{ github.run_id }}
+          path: artifacts/ppo-research/
+          if-no-files-found: warn
+          retention-days: 30
