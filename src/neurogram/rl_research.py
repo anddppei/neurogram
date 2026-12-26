@@ -170,7 +170,7 @@ def train_ppo_research(
     if split < 1_000 or len(raw) - split < 200:
         raise ValueError("insufficient train/validation rows after the retired holdout boundary")
     features = build_features(raw).replace([np.inf, -np.inf], np.nan)
-    valid = features.notna().all(axis=1).to_numpy()
+    valid = features.notna().all(axis=1).to_numpy(copy=True)
     valid &= np.isfinite(raw["close"].to_numpy(dtype=float))
     # Keep chronological positions; no rows from the retired holdout enter this matrix.
     x = features.to_numpy(dtype=np.float64)
