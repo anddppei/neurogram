@@ -140,33 +140,55 @@ def _feature_ablation_diagnostics(model, validation_x: torch.Tensor,
 
 def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.ndarray,
                    threshold: float, fee: float, slippage: float, horizon: int) -> dict:
-    close = frame["close"].to_numpy(dtype=float)
+    """Evaluate post-close signals with executable next-open entries.
+
+    The classifier close-to-close label is unchanged, but paper returns include
+    the gap between the signal close and the next candle executable open.
+    Positions exit at the close of the configured horizon candle.
+    """
+    if "open" not in frame.columns or "close" not in frame.columns:
+        raise ValueError("Paper execution requires open and close candle prices")
+    open_prices = frame["open"].to_numpy(dtype=float)
+    close_prices = frame["close"].to_numpy(dtype=float)
     trades = []
     next_entry_index = 0
     for idx, probability in zip(indices, probabilities):
         if idx < next_entry_index:
             continue
         direction = 1 if probability >= threshold else (-1 if probability <= 1 - threshold else 0)
-        if direction == 0 or idx + horizon >= len(close):
+        if direction == 0 or idx + horizon >= len(close_prices) or idx + 1 >= len(open_prices):
             continue
-        gross = close[idx + horizon] / close[idx] - 1
+        entry_price = open_prices[idx + 1]
+        exit_price = close_prices[idx + horizon]
+        if (not np.isfinite(entry_price) or not np.isfinite(exit_price)
+                or entry_price <= 0 or exit_price <= 0):
+            continue
+        gross = exit_price / entry_price - 1
         net = net_round_trip_return(direction, gross, fee, slippage)
-        trades.append({"index": int(idx), "direction": direction, "net_return": float(net)})
+        trades.append({
+            "index": int(idx), "entry_index": int(idx + 1),
+            "exit_index": int(idx + horizon), "direction": direction,
+            "entry_price": float(entry_price), "exit_price": float(exit_price),
+            "net_return": float(net),
+        })
         next_entry_index = idx + horizon
     if not trades:
-        return {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
-                "profit_factor": 0.0, "max_drawdown": 0.0}
+        return {
+            "trades": 0, "win_rate": 0.0, "net_return": 0.0,
+            "profit_factor": 0.0, "max_drawdown": 0.0,
+            "execution_model": "next_bar_open_to_horizon_close",
+        }
     returns = np.asarray([item["net_return"] for item in trades], dtype=float)
     equity = np.cumprod(1 + returns)
     peaks = np.maximum.accumulate(np.r_[1.0, equity])[1:]
     drawdown = equity / peaks - 1
     gains, losses = returns[returns > 0].sum(), -returns[returns < 0].sum()
     return {
-        "trades": int(len(returns)),
-        "win_rate": float((returns > 0).mean()),
+        "trades": int(len(returns)), "win_rate": float((returns > 0).mean()),
         "net_return": float(equity[-1] - 1),
         "profit_factor": float(gains / losses) if losses > 0 else (999.0 if gains > 0 else 0.0),
         "max_drawdown": float(abs(drawdown.min())),
+        "execution_model": "next_bar_open_to_horizon_close",
     }
 
 
