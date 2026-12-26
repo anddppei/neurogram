@@ -49,14 +49,20 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
 
 export async function persistFundingRates(rates, retrievedAt = new Date()) {
   if (!Array.isArray(rates) || rates.length === 0) return 0;
+  const first = rates[0].fundingTime;
+  const last = rates[rates.length - 1].fundingTime;
+  const existing = await db.select().from(fundingRates)
+    .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
+    .all();
+  const byId = new Map(existing.map((row) => [row.fundingId, row]));
   let inserted = 0;
+
   for (const rate of rates) {
-    const existing = await db.select().from(fundingRates)
-      .where(eq(fundingRates.fundingId, rate.fundingId)).get();
-    if (existing) {
-      if (existing.sourceHash !== rate.sourceHash
-          || existing.realizedRate !== rate.realizedRate
-          || existing.fundingTime !== rate.fundingTime) {
+    const prior = byId.get(rate.fundingId);
+    if (prior) {
+      if (prior.sourceHash !== rate.sourceHash
+          || prior.realizedRate !== rate.realizedRate
+          || prior.fundingTime !== rate.fundingTime) {
         throw new Error(`Immutable OKX funding record changed: ${rate.fundingId}`);
       }
       continue;
