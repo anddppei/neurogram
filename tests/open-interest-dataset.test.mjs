@@ -23,7 +23,7 @@ function makeCandles(count, gaps = new Set()) {
   }).filter((candle) => !candle.omitted);
 }
 
-function makeOi(candles) {
+function makeOi(candles, retrievalDelayMs = 60_000) {
   return candles.map((candle, index) => ({
     symbol: 'GRAMUSDT',
     instrument: 'GRAM-USDT-SWAP',
@@ -32,11 +32,11 @@ function makeOi(candles) {
     openInterestContracts: 1000 + index,
     openInterestBase: 10_000 + index,
     openInterestUsd: 50_000 + index,
-    retrievedAt: new Date(Date.parse(candle.openTime) + 60_000),
+    retrievedAt: new Date(Date.parse(candle.closeTime) + retrievalDelayMs),
   }));
 }
 
-test('exports only the latest revision of exact-open-time GRAMUSDT matches', () => {
+test('assigns finalized OI only to a candle close after the value was retrieved', () => {
   const candles = makeCandles(3005);
   const oi = makeOi(candles);
   const revised = {
@@ -52,56 +52,51 @@ test('exports only the latest revision of exact-open-time GRAMUSDT matches', () 
   const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
   assert.equal(result.ready, true);
   assert.equal(result.symbol, 'GRAMUSDT');
-  assert.equal(result.alignment, 'exact_candle_open_time');
-  assert.equal(result.exactOpenTimeMatches, 3005);
-  assert.equal(result.uniqueOpenInterestTimestamps, 3005);
+  assert.equal(result.alignment, 'causal_retrieval_time_to_candle_close');
+  assert.equal(result.causallyAvailableRows, 3004);
   assert.equal(result.openInterestRevisionRows, 1);
-  assert.equal(result.exportedRows, 3005);
+  assert.equal(result.exportedRows, 3004);
   assert.match(result.csv, /^open_time,open,high,low,close,volume,open_interest_contracts/);
   assert.match(result.csv, /9999,99999,999999/);
+  assert.match(result.csv, /oi_observed_at,oi_retrieved_at/);
   assert.equal(result.paperOnly, true);
   assert.equal(result.realOrdersEnabled, false);
   assert.equal(result.forecastCreationEnabled, false);
   assert.equal(result.championActivated, false);
 });
 
-test('withholds export when 3,000 matches are not one contiguous 15m run', () => {
-  const candles = makeCandles(3001, new Set([1500]));
+test('does not attach a sample to a candle that closed before retrieval', () => {
+  const candles = makeCandles(3);
+  const oi = [{
+    ...makeOi(candles.slice(0, 1))[0],
+    retrievedAt: new Date(Date.parse(candles[0].closeTime) + 60_000),
+  }];
+  const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
+  assert.equal(result.causallyAvailableRows, 1);
+  assert.match(result.csv ?? '', /never/);
+  assert.equal(result.ready, false);
+});
+
+test('withholds export when causal matches are fragmented into runs below 3,000 rows', () => {
+  const candles = makeCandles(3002, new Set([1500]));
   const oi = makeOi(candles);
   const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
-
-  assert.equal(result.exactOpenTimeMatches, 3000);
-  assert.equal(result.longestContiguousRows, 1500);
   assert.equal(result.ready, false);
   assert.equal(result.exportedRows, 0);
   assert.equal(result.csv, null);
+  assert.ok(result.longestContiguousRows < 3000);
 });
 
-test('detects close-time offset instead of silently shifting OI timestamps', () => {
-  const candles = makeCandles(10);
-  const oi = makeOi(candles).map((sample) => ({
-    ...sample,
-    observedAt: new Date(Date.parse(sample.observedAt) + BAR_MS).toISOString(),
-  }));
+test('does not reuse a delayed sample beyond the bounded availability window', () => {
+  const candles = makeCandles(3);
+  const oi = [{
+    ...makeOi(candles.slice(0, 1))[0],
+    retrievedAt: new Date(Date.parse(candles[0].closeTime) + 60 * 60 * 1000),
+  }];
   const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
-
-  assert.equal(result.exactOpenTimeMatches, 9);
-  assert.equal(result.closeTimeOffsetMatches, 10);
-  assert.equal(result.alignment, 'oi_matches_candle_close_time_review_required');
+  assert.equal(result.causallyAvailableRows, 0);
+  assert.equal(result.skippedLateSamples, 1);
   assert.equal(result.ready, false);
-  assert.equal(result.csv, null);
-});
-
-test('withholds export when open-time and close-time timestamp interpretations are tied', () => {
-  const candles = makeCandles(11);
-  const oi = makeOi(candles.slice(1));
-  const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
-
-  assert.equal(result.exactOpenTimeMatches, 10);
-  assert.equal(result.closeTimeOffsetMatches, 10);
-  assert.equal(result.alignment, 'ambiguous_timestamp_alignment');
-  assert.equal(result.ready, false);
-  assert.equal(result.csv, null);
 });
 
 test('rejects invalid inputs and does not export another instrument or interval', () => {
@@ -113,6 +108,6 @@ test('rejects invalid inputs and does not export another instrument or interval'
   const oi = makeOi(makeCandles(3000));
   const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
   assert.equal(result.totalCandleRows, 0);
-  assert.equal(result.exactOpenTimeMatches, 0);
+  assert.equal(result.causallyAvailableRows, 0);
   assert.equal(result.ready, false);
 });
