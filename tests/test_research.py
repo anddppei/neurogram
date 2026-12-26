@@ -95,3 +95,65 @@ def test_dataset_snapshot_rejects_missing_timeframe(monkeypatch, tmp_path):
     monkeypatch.setattr(research, "download_multi_timeframe", lambda **_kwargs: {"15m": frame})
     with pytest.raises(ValueError, match="all seven"):
         research.create_dataset_snapshot(days=190, dataset_dir=str(tmp_path / "bad"))
+
+
+def test_seed_comparison_summary_reports_validation_metrics_only():
+    snapshot = {"snapshot_sha256": "a" * 64}
+    results = [
+        {
+            "run_id": f"run-{seed}",
+            "training_seed": seed,
+            "dataset_snapshot_sha256": "a" * 64,
+            "dataset_sha256": f"{seed:064x}",
+            "effective_config_sha256": f"{seed + 1:064x}",
+            "history_coverage": {"status": "complete", "coverage_ratio": 0.99},
+            "validation": {
+                "classification": {
+                    "accuracy": accuracy,
+                    "brier_score": brier,
+                    "log_loss": 0.69 + seed / 10000,
+                },
+                "paper": {
+                    "trades": 100 + seed,
+                    "win_rate": 0.51,
+                    "net_return": net_return,
+                    "profit_factor": 1.02,
+                    "max_drawdown": 0.04,
+                },
+            },
+            "test": {"status": "not_evaluated_consumed"},
+            "champion_activated": False,
+        }
+        for seed, accuracy, brier, net_return in [
+            (42, 0.54, 0.25, 0.003),
+            (123, 0.52, 0.26, -0.001),
+            (2026, 0.56, 0.24, 0.005),
+        ]
+    ]
+    summary = research.build_seed_comparison_summary(snapshot, results, [42, 123, 2026])
+    assert summary["snapshot_sha256"] == "a" * 64
+    assert summary["metrics_scope"] == "validation_only"
+    assert summary["historical_holdout_reused"] is False
+    assert summary["champion_activated"] is False
+    assert summary["real_orders_enabled"] is False
+    assert len(summary["runs"]) == 3
+    assert summary["validation_aggregate"]["accuracy"]["median"] == pytest.approx(0.54)
+    assert summary["validation_aggregate"]["accuracy"]["minimum"] == pytest.approx(0.52)
+    assert summary["validation_aggregate"]["accuracy"]["maximum"] == pytest.approx(0.56)
+    assert summary["validation_aggregate"]["brier_score"]["median"] == pytest.approx(0.25)
+    assert summary["validation_aggregate"]["validation_net_return"]["median"] == pytest.approx(0.003)
+    assert all(row["test_status"] == "not_evaluated_consumed" for row in summary["runs"])
+
+
+def test_seed_comparison_summary_rejects_mixed_dataset_or_seed_order():
+    snapshot = {"snapshot_sha256": "a" * 64}
+    result = {
+        "training_seed": 42,
+        "dataset_snapshot_sha256": "b" * 64,
+        "validation": {},
+    }
+    with pytest.raises(ValueError, match="different dataset"):
+        research.build_seed_comparison_summary(snapshot, [result], [42])
+    result["dataset_snapshot_sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="does not match request"):
+        research.build_seed_comparison_summary(snapshot, [result], [123])
