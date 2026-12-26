@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: btc-context-dataset-\${{ github.ref }}
+  group: btc-context-dataset-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build-paired-context-dataset:
@@ -29,12 +29,12 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
         run: |
-          DAYS="\${{ inputs.days || '190' }}"
+          DAYS="${{ inputs.days || '190' }}"
           neurogram btc-context-data --days "$DAYS" --output artifacts/datasets/gram-btc-context
       - name: Upload immutable paired research dataset
         uses: actions/upload-artifact@v6
         with:
-          name: neurogram-gram-btc-context-\${{ github.run_id }}
+          name: neurogram-gram-btc-context-${{ github.run_id }}
           path: artifacts/datasets/gram-btc-context/
           if-no-files-found: error
           retention-days: 90
