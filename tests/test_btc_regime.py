@@ -80,7 +80,7 @@ def test_btc_regime_signals_reject_misaligned_or_gapped_candles():
     close = np.linspace(100, 110, len(times))
     gram = _candles(times, close)
     btc = _candles(times, close * 500)
-    btc.loc[50, "open_time"] += pd.Timedelta(minutes=15)
+    btc.loc[50, "open_time"] += pd.Timedelta(minutes=5)
     with pytest.raises(ValueError, match="exact one-to-one"):
         build_btc_regime_signals(gram, btc)
 
