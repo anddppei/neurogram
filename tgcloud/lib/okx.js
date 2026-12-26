@@ -134,10 +134,15 @@ export async function fetchFundingRateHistory({
       }
       oldestOnPage = Math.min(oldestOnPage, fundingTimeMs);
       // Never substitute predicted fundingRate for the settled realizedRate.
+      if (row.realizedRate === '' || row.realizedRate === null || row.realizedRate === undefined) {
+        throw new Error('OKX funding record is missing a valid realizedRate');
+      }
       const realizedRate = Number(row.realizedRate);
-      const fundingRate = Number(row.fundingRate);
-      if (!Number.isFinite(realizedRate) || !Number.isFinite(fundingRate)) {
-        throw new Error('OKX funding record is missing a valid realizedRate or fundingRate');
+      const fundingRate = row.fundingRate === '' || row.fundingRate === null || row.fundingRate === undefined
+        ? null
+        : Number(row.fundingRate);
+      if (!Number.isFinite(realizedRate) || (fundingRate !== null && !Number.isFinite(fundingRate))) {
+        throw new Error('OKX funding record contains an invalid realizedRate or fundingRate');
       }
       const fundingTime = new Date(fundingTimeMs).toISOString();
       byFundingTime.set(fundingTimeMs, {
