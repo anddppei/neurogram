@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/ppo-research.yml"
+      - "src/neurogram/rl_research.py"
+      - "src/neurogram/cli.py"
+      - "src/neurogram/features.py"
   workflow_dispatch:
     inputs:
       days:
