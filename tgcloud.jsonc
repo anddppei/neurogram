@@ -7,23 +7,23 @@
   "schedules": {
     "gramusdt-paper-cycle": {
       "task": "gramResearch",
-      "cron": "*/15 * * * *"
+      "cron": "0,15,30,45 * * * *"
     },
     "gramusdt-funding-collection": {
       "task": "gramFundingResearch",
-      "cron": "*/15 * * * *"
+      "cron": "3,18,33,48 * * * *"
     },
     "gramusdt-mark-price-collection": {
       "task": "gramMarkPriceResearch",
-      "cron": "*/15 * * * *"
+      "cron": "6,21,36,51 * * * *"
     },
     "gramusdt-candle-recovery": {
       "task": "gramCandleRecovery",
-      "cron": "*/15 * * * *"
+      "cron": "12,27,42,57 * * * *"
     },
     "gramusdt-open-interest-collection": {
       "task": "gramOpenInterestResearch",
-      "cron": "*/15 * * * *"
+      "cron": "9,24,39,54 * * * *"
     }
   }
 }
