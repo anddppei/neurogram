@@ -68,7 +68,7 @@ export function evaluatePortfolioReplay({
       const entryCandle = byOpen.get(entryTime);
       const entryIndex = candleIndex.get(entryTime);
       if (!entryCandle || entryIndex === undefined) continue;
-      const targetCandle = orderedCandles[entryIndex + horizonBars];
+      const targetCandle = orderedCandles[entryIndex + horizonBars - 1];
       if (!targetCandle || targetCandle.closeTime !== new Date(Date.parse(entryTime) + horizonBars * BAR_MS).toISOString()) continue;
       if (!entries.has(entryTime)) entries.set(entryTime, []);
       entries.get(entryTime).push({
@@ -88,7 +88,14 @@ export function evaluatePortfolioReplay({
     let maxConcurrentObserved = 0;
     let accepted = 0;
     let capacityRejected = 0;
-    let pending = signals.filter((item) => item.direction !== 0).length;
+    let pending = signals.filter((item) => {
+      if (!item.direction) return false;
+      const entryTime = item.signal.closeTime;
+      const entryIndex = candleIndex.get(entryTime);
+      const target = entryIndex === undefined ? null : orderedCandles[entryIndex + horizonBars - 1];
+      return !byOpen.has(entryTime) || !target
+        || target.closeTime !== new Date(Date.parse(entryTime) + horizonBars * BAR_MS).toISOString();
+    }).length;
     let abstained = signals.filter((item) => item.direction === 0).length;
     const notional = capital / maxConcurrentPositions;
     const roundTripCostRate = 2 * (fee + slippage);
@@ -102,7 +109,6 @@ export function evaluatePortfolioReplay({
         }
         active.push({ ...candidate, notional, entryCost: notional * (fee + slippage) });
         accepted += 1;
-        pending -= 1;
       }
       maxConcurrentObserved = Math.max(maxConcurrentObserved, active.length);
 
