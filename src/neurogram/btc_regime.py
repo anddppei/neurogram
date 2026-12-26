@@ -206,12 +206,15 @@ def run_btc_regime_study(
     stress_mask = event_stress.astype(bool)
     calm_mask = ~stress_mask
 
-    # Fixed, non-overlapping one-hour decision schedule. No thresholds are fitted.
+    # A decision is made after candle t closes. Enter at the next 15m open,
+    # then exit at the close four bars after the decision candle.
+    trade_forward = signals["gram_close"].shift(-horizon) / signals["gram_next_open"] - 1.0
+    trade_valid = signals["valid"] & trade_forward.notna()
+    # Fixed, non-overlapping hourly decision schedule. No thresholds are fitted.
     decisions = pd.DataFrame({
-        "gross_forward_return": forward_1h,
+        "gross_forward_return": trade_forward,
         "btc_stress": signals["btc_stress"],
-        "valid": valid,
-    }).loc[valid].iloc[::horizon].copy()
+    }).loc[trade_valid].iloc[::horizon].copy()
     fee = float(cfg["evaluation"]["fee_rate_per_side"])
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
     round_trip_cost = 2.0 * (fee + slippage)
