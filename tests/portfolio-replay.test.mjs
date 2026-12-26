@@ -14,12 +14,18 @@ function candle(index, close) {
     sourceHash: `${index}`.padStart(64, '0'),
   };
 }
-function observation(entry, probability) {
+function observation(entry, probability, modelSha256 = hash) {
   return {
-    symbol: 'GRAMUSDT', interval: '15m', modelSha256: hash,
+    symbol: 'GRAMUSDT', interval: '15m', modelSha256,
     candleId: entry.candleId, candleHash: entry.sourceHash,
     candleCloseTime: entry.closeTime, probabilityUp: probability,
     observationThreshold: 0.60,
+  };
+}
+function funding(candleAt, realizedRate) {
+  return {
+    symbol: 'GRAMUSDT', instrument: 'GRAM-USDT-SWAP',
+    fundingTime: candleAt.closeTime, realizedRate, fundingRate: realizedRate,
   };
 }
 
@@ -64,6 +70,45 @@ test('portfolio replay uses next-open execution and exact horizon close, includi
   const expected = 1000 * gross - 1000 * 0.004;
   assert.ok(Math.abs(result.models[0].netPnl - expected) < 1e-9);
   assert.equal(result.models[0].settledTrades, 1);
+});
+
+test('realized funding estimates charge positive-rate longs and credit positive-rate shorts', () => {
+  const candles = Array.from({ length: 8 }, (_, i) => candle(i, 1 + i * 0.01));
+  const rates = [
+    funding(candles[0], 0.0005),
+    funding(candles[2], 0.001),
+    funding(candles[6], 0.0005),
+  ];
+  const result = evaluatePortfolioReplay({
+    observations: [
+      observation(candles[0], 0.70, 'b'.repeat(64)),
+      observation(candles[0], 0.20, 'c'.repeat(64)),
+    ],
+    candles, fundingRates: rates, horizonBars: 4, initialCapital: 1000,
+    maxConcurrentPositions: 1, feeRatePerSide: 0, slippageRatePerSide: 0,
+  });
+  const long = result.models.find((model) => model.modelSha256 === 'b'.repeat(64));
+  const short = result.models.find((model) => model.modelSha256 === 'c'.repeat(64));
+  const fundingMark = candles[2].close;
+  const positionValue = 1000 * fundingMark / candles[1].open;
+  assert.ok(Math.abs(long.fundingPnlEstimate + positionValue * 0.001) < 1e-9);
+  assert.ok(Math.abs(short.fundingPnlEstimate - positionValue * 0.001) < 1e-9);
+  assert.equal(long.fundingCoverageComplete, true);
+  assert.equal(short.fundingCoverageComplete, true);
+  assert.equal(result.fundingIncluded, true);
+});
+
+test('funding-adjusted PnL is withheld when funding history does not bracket the trade', () => {
+  const candles = Array.from({ length: 7 }, (_, i) => candle(i, 1 + i * 0.01));
+  const result = evaluatePortfolioReplay({
+    observations: [observation(candles[0], 0.70)],
+    candles, fundingRates: [funding(candles[2], 0.001)],
+    horizonBars: 4, initialCapital: 1000, maxConcurrentPositions: 1,
+    feeRatePerSide: 0, slippageRatePerSide: 0,
+  });
+  assert.equal(result.models[0].fundingCoverageComplete, false);
+  assert.equal(result.models[0].fundingAdjustedNetPnlEstimate, null);
+  assert.equal(result.fundingIncluded, false);
 });
 
 test('portfolio replay validates scope and risk parameters', () => {
