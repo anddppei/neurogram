@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .config import load_config
 from .data import download_klines
-from .research import create_dataset_snapshot, run_research
+from .research import build_seed_comparison_summary, create_dataset_snapshot, run_research
 from .training import train_experiment
 from .btc_context import create_btc_context_snapshot
 from .btc_experiment import run_btc_context_comparison
@@ -115,10 +115,10 @@ def main():
         results = []
         for seed in seeds:
             results.append(run_research(days=args.days, runs_dir=args.runs_dir, source=args.source, seed=seed, dataset_dir=args.dataset_dir))
-        hashes = {item["dataset_snapshot_sha256"] for item in results}
-        if hashes != {snapshot["snapshot_sha256"]}:
-            raise SystemExit("Seed comparison aborted: dataset snapshot hashes do not match")
-        summary = {"symbol": "GRAMUSDT", "interval": "15m", "source": "okx", "snapshot_sha256": snapshot["snapshot_sha256"], "seeds": seeds, "runs": [{"run_id": item["run_id"], "seed": item["training_seed"], "dataset_sha256": item["dataset_snapshot_sha256"]} for item in results], "paper_only": True, "champion_activated": False}
+        try:
+            summary = build_seed_comparison_summary(snapshot, results, seeds)
+        except ValueError as exc:
+            raise SystemExit(f"Seed comparison aborted: {exc}") from exc
         summary_path = Path(args.summary)
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")

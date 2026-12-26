@@ -114,6 +114,92 @@ def _load_dataset_snapshot(dataset_dir: str, source: str) -> tuple[dict, dict]:
         raise ValueError("Dataset snapshot aggregate hash mismatch")
     return manifest, frames
 
+
+def build_seed_comparison_summary(snapshot: dict, results: list[dict],
+                                  seeds: list[int]) -> dict:
+    """Summarize same-snapshot seed runs with per-seed validation metrics.
+
+    The summary reports validation evidence only. It never aggregates or
+    reuses a retired historical holdout and cannot activate a Champion.
+    """
+    if not isinstance(snapshot, dict) or not snapshot.get("snapshot_sha256"):
+        raise ValueError("A verified dataset snapshot is required")
+    if not isinstance(results, list) or not results:
+        raise ValueError("At least one completed seed result is required")
+    if not isinstance(seeds, list) or len(seeds) != len(results):
+        raise ValueError("Seeds and completed results must have matching lengths")
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("Seed list must contain unique values")
+
+    expected_hash = snapshot["snapshot_sha256"]
+    metric_paths = {
+        "accuracy": ("classification", "accuracy"),
+        "precision": ("classification", "precision"),
+        "recall": ("classification", "recall"),
+        "f1": ("classification", "f1"),
+        "brier_score": ("classification", "brier_score"),
+        "log_loss": ("classification", "log_loss"),
+        "expected_calibration_error": ("classification", "expected_calibration_error"),
+        "validation_trades": ("paper", "trades"),
+        "validation_win_rate": ("paper", "win_rate"),
+        "validation_net_return": ("paper", "net_return"),
+        "validation_profit_factor": ("paper", "profit_factor"),
+        "validation_max_drawdown": ("paper", "max_drawdown"),
+    }
+    per_seed = []
+    for expected_seed, item in zip(seeds, results, strict=True):
+        if item.get("dataset_snapshot_sha256") != expected_hash:
+            raise ValueError("Seed comparison contains a different dataset snapshot")
+        if item.get("training_seed") != expected_seed:
+            raise ValueError("Seed result order or training seed does not match request")
+        validation = item.get("validation") or {}
+        metrics = {}
+        for name, (section, field) in metric_paths.items():
+            value = (validation.get(section) or {}).get(field)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if pd.notna(value):
+                    metrics[name] = float(value)
+        test = item.get("test") or {}
+        per_seed.append({
+            "run_id": item.get("run_id"),
+            "seed": expected_seed,
+            "dataset_sha256": item.get("dataset_sha256"),
+            "effective_config_sha256": item.get("effective_config_sha256"),
+            "history_coverage": item.get("history_coverage"),
+            "validation_metrics": metrics,
+            "test_status": test.get("status", "not_reported"),
+            "champion_activated": bool(item.get("champion_activated", False)),
+        })
+
+    aggregate = {}
+    metric_names = sorted({key for row in per_seed for key in row["validation_metrics"]})
+    for name in metric_names:
+        values = [row["validation_metrics"][name] for row in per_seed
+                  if name in row["validation_metrics"]]
+        aggregate[name] = {
+            "count": len(values),
+            "median": float(pd.Series(values).median()),
+            "minimum": float(min(values)),
+            "maximum": float(max(values)),
+            "range": float(max(values) - min(values)),
+        }
+
+    return {
+        "symbol": "GRAMUSDT",
+        "interval": "15m",
+        "source": "okx",
+        "snapshot_sha256": expected_hash,
+        "seeds": list(seeds),
+        "runs": per_seed,
+        "validation_aggregate": aggregate,
+        "metrics_scope": "validation_only",
+        "historical_holdout_reused": False,
+        "paper_only": True,
+        "champion_activated": False,
+        "real_orders_enabled": False,
+    }
+
+
 def run_research(days: int = 190, data_dir: str = "data",
                  runs_dir: str = "artifacts/runs",
                  config_path: str = "configs/default.yaml",
