@@ -84,8 +84,11 @@ def build_triple_barrier_labels(
         for j in range(i + 1, i + horizon + 1):
             hit_up, hit_down = high[j] >= upper, low[j] <= lower
             if hit_up and hit_down:
+                # Intrabar ordering is unknowable at 15m resolution. Keep the
+                # neutral training label, but exclude this ambiguous event from
+                # executable-return scoring rather than crediting a close price.
                 outcome = 0
-                exit_price = close[j]
+                exit_price = np.nan
                 break
             if hit_up:
                 outcome, exit_price = 1, upper
@@ -127,6 +130,8 @@ def _paper_metrics(
     margin = UNCERTAINTY_MARGIN_FRACTION * reward_scale
     for idx, probs in zip(indices, probabilities):
         if idx < next_entry or idx + HORIZON_BARS >= len(realized_gross_returns):
+            continue
+        if not np.isfinite(realized_gross_returns[idx]):
             continue
         p_down, p_flat, p_up = (float(probs[0]), float(probs[1]), float(probs[2]))
         direction = 1 if p_up >= p_down else -1
@@ -202,7 +207,10 @@ def _fit_fold(
             probabilities[:, column] = raw[:, classes.index(label)]
     if not np.isfinite(probabilities).all():
         raise ValueError("model produced non-finite class probabilities")
-    reward_scale = float(np.median(np.abs(train_reward[train_idx])))
+    finite_training_rewards = train_reward[train_idx][np.isfinite(train_reward[train_idx])]
+    if len(finite_training_rewards) < 100:
+        raise ValueError("training fold has insufficient unambiguous reward observations")
+    reward_scale = float(np.median(np.abs(finite_training_rewards)))
     if not np.isfinite(reward_scale) or reward_scale <= 0:
         raise ValueError("training fold has no valid positive reward scale")
     predicted = np.asarray((-1, 0, 1))[probabilities.argmax(axis=1)]
@@ -269,7 +277,9 @@ def run_triple_barrier_cost_study(
         ("fixed_horizon", baseline, "gross_return"),
         ("triple_barrier", triple, "gross_return"),
     ):
-        valid = valid_features & targets["label"].notna().to_numpy() & targets[reward_column].notna().to_numpy()
+        # Neutral double-touch labels remain valid training targets; their
+        # ambiguous realized returns are excluded only from execution scoring.
+        valid = valid_features & targets["label"].notna().to_numpy()
         x = features.to_numpy(dtype=np.float64)
         y = targets["label"].to_numpy(dtype=float)
         reward = targets[reward_column].to_numpy(dtype=float)
