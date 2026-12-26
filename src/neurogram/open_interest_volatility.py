@@ -130,7 +130,7 @@ def run_open_interest_volatility_study(
 
     improvements = [fold["oi_mae_improvement_fraction"] for fold in folds]
     root = Path(output_dir)
-    root.mkdir(parents=True, exist_ok=False)
+    root.mkdir(parents=True, exist_ok=True)
     report = {
         "symbol": "GRAMUSDT",
         "instrument": "GRAM-USDT-SWAP",
