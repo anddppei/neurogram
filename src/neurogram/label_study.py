@@ -1,6 +1,6 @@
 """Isolated Triple-Barrier and cost-aware GRAMUSDT paper research.
 
-This module never connects to an exchange, never reads the retired final holdout,
+This module never connects to an exchange, never inspects or uses the retired final holdout,
 and never changes the deployed model or Paper runtime.
 """
 from __future__ import annotations
