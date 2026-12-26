@@ -16,6 +16,10 @@
     "gramusdt-mark-price-collection": {
       "task": "gramMarkPriceResearch",
       "cron": "*/15 * * * *"
+    },
+    "gramusdt-candle-recovery": {
+      "task": "gramCandleRecovery",
+      "cron": "*/15 * * * *"
     }
   }
 }
