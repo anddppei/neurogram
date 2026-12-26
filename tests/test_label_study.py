@@ -29,7 +29,7 @@ def test_triple_barrier_uses_next_open_and_conservative_double_touch():
     frame = pd.DataFrame({
         "open": [100, 100, 100, 100, 100, 100],
         "high": [100.1, 102, 100.1, 102, 100.1, 100.1],
-        "low": [99.9, 99.9, 98, 98, 99.9, 99.9],
+        "low": [99.9, 99.9, 99.9, 98, 99.9, 99.9],
         "close": [100, 101, 99, 100, 100, 100],
     })
     labels = build_triple_barrier_labels(
