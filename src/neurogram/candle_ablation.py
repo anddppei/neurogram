@@ -170,13 +170,27 @@ def run_candle_structure_ablation(
 
     for column in ("open", "high", "low", "close", "volume"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
-    o, h, l, c, v = (frame[name].to_numpy(dtype=float) for name in
-                     ("open", "high", "low", "close", "volume"))
-    if not all(np.isfinite(values).all() for values in (o, h, l, c, v)):
+    open_values, high_values, low_values, close_values, volume_values = (
+        frame[name].to_numpy(dtype=float)
+        for name in ("open", "high", "low", "close", "volume")
+    )
+    if not all(np.isfinite(values).all() for values in (
+        open_values, high_values, low_values, close_values, volume_values
+    )):
         raise ValueError("OHLCV values must be finite")
-    if (o <= 0).any() or (h <= 0).any() or (l <= 0).any() or (c <= 0).any() or (v < 0).any():
+    if (
+        (open_values <= 0).any()
+        or (high_values <= 0).any()
+        or (low_values <= 0).any()
+        or (close_values <= 0).any()
+        or (volume_values < 0).any()
+    ):
         raise ValueError("prices must be positive and volume non-negative")
-    if (h < l).any() or (h < np.maximum(o, c)).any() or (l > np.minimum(o, c)).any():
+    if (
+        (high_values < low_values).any()
+        or (high_values < np.maximum(open_values, close_values)).any()
+        or (low_values > np.minimum(open_values, close_values)).any()
+    ):
         raise ValueError("OHLC candle ranges are inconsistent")
 
     base, extended = _make_feature_sets(frame)
