@@ -75,3 +75,32 @@ def test_ppo_research_cli_dispatches_to_isolated_trainer(monkeypatch, capsys):
         "seed": 123,
     }
     assert '"algorithm": "PPO"' in capsys.readouterr().out
+
+
+def test_ppo_evaluation_labels_bar_profit_factor_and_includes_round_trip_costs():
+    from neurogram.rl_research import _evaluate
+
+    class AlwaysLong:
+        def predict(self, observation, deterministic=True):
+            return 2, None
+
+    features = np.zeros((6, 2), dtype=np.float32)
+    closes = np.array([100, 101, 102, 101, 103, 104], dtype=float)
+    metrics = _evaluate(AlwaysLong(), features, closes)
+
+    assert metrics["profit_factor_definition"].startswith("sum of positive per-bar")
+    assert metrics["position_changes_including_final_close"] == 2
+    assert metrics["turnover_units_including_final_close"] == 2
+    assert metrics["estimated_cost_fraction"] == pytest.approx(0.0014)
+    assert metrics["benchmarks"]["always_flat_net_return"] == 0.0
+    assert "buy_and_hold_net_return" in metrics["benchmarks"]
+
+
+def test_ppo_research_rejects_non_contiguous_feature_rows():
+    from neurogram.rl_research import _require_contiguous_rows
+
+    _require_contiguous_rows(np.array([False, True, True, True]), "training")
+    with pytest.raises(ValueError, match="contain gaps"):
+        _require_contiguous_rows(
+            np.array([False, True, True, False, True]), "validation"
+        )
