@@ -48,10 +48,7 @@
   async function refresh() {
     $('message').textContent = 'Получаем состояние NEUROGRAM и paper-forward оценку…';
     try {
-      const [status, paperMetrics] = await Promise.all([
-        callEndpoint('getStatus'),
-        callEndpoint('getPaperForwardMetrics'),
-      ]);
+      const status = await callEndpoint('getStatus');
       $('model').textContent = status.modelStatus === 'observation_active'
         ? 'Подключена'
         : status.modelStatus === 'observation_stale'
@@ -94,21 +91,31 @@
       $('health').textContent = inferenceLabels[status.status] || 'Неизвестно';
       $('collection').textContent = collectionLabels[status.collectionStatus] || 'Неизвестно';
       $('candles').textContent = String(status.candleCount ?? 0);
-      const paperModel = (paperMetrics.models || []).find(
-        (item) => item.modelSha256 === status.lastInference?.modelSha256,
-      );
-      $('settled-observations').textContent = String(paperModel?.settledObservations ?? 0);
-      $('pending-observations').textContent = String(paperModel?.pendingObservations ?? 0);
-      $('directional-trades').textContent = String(paperModel?.directionalTrades ?? 0);
-      $('abstained-observations').textContent = String(paperModel?.abstainedObservations ?? 0);
-      $('net-win-rate').textContent = percent(paperModel?.netWinRate);
-      $('profit-factor').textContent = ratio(paperModel?.netProfitFactor);
-      $('mean-net-return').textContent = percent(paperModel?.meanNetReturn);
-      $('net-return-sum').textContent = percent(paperModel?.netReturnSum);
-      if (paperMetrics.status !== 'observational_only' || paperMetrics.realOrdersEnabled !== false) {
-        throw new Error('Paper-forward metrics safety contract mismatch');
+      try {
+        const paperMetrics = await callEndpoint('getPaperForwardMetrics');
+        if (paperMetrics.status !== 'observational_only' || paperMetrics.realOrdersEnabled !== false) {
+          throw new Error('Paper-forward metrics safety contract mismatch');
+        }
+        const paperModel = (paperMetrics.models || []).find(
+          (item) => item.modelSha256 === status.lastInference?.modelSha256,
+        );
+        $('settled-observations').textContent = String(paperModel?.settledObservations ?? 0);
+        $('pending-observations').textContent = String(paperModel?.pendingObservations ?? 0);
+        $('directional-trades').textContent = String(paperModel?.directionalTrades ?? 0);
+        $('abstained-observations').textContent = String(paperModel?.abstainedObservations ?? 0);
+        $('net-win-rate').textContent = percent(paperModel?.netWinRate);
+        $('profit-factor').textContent = ratio(paperModel?.netProfitFactor);
+        $('mean-net-return').textContent = percent(paperModel?.meanNetReturn);
+        $('net-return-sum').textContent = percent(paperModel?.netReturnSum);
+        $('message').textContent = status.message || 'Состояние обновлено.';
+      } catch (paperError) {
+        for (const id of [
+          'settled-observations', 'pending-observations', 'directional-trades',
+          'abstained-observations', 'net-win-rate', 'profit-factor',
+          'mean-net-return', 'net-return-sum',
+        ]) $(id).textContent = '—';
+        $('message').textContent = `${status.message || 'Состояние обновлено.'} Paper-forward временно недоступен: ${paperError.message}`;
       }
-      $('message').textContent = status.message || 'Состояние обновлено.';
     } catch (error) {
       const message = String(error.message || '');
       if (error.code === 'TELEGRAM_CONTEXT_REQUIRED'
