@@ -73,6 +73,15 @@ def main():
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         print(json.dumps(summary, ensure_ascii=False, indent=2))
+    elif args.command == "ppo-research":
+        from .rl_research import train_ppo_research
+        result = train_ppo_research(
+            data_path=args.data,
+            output_dir=args.output,
+            total_timesteps=args.timesteps,
+            seed=args.seed,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         path = Path(args.input)
         if not path.exists():
