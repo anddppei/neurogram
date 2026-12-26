@@ -6,6 +6,7 @@ from .config import load_config
 from .data import download_klines
 from .research import create_dataset_snapshot, run_research
 from .training import train_experiment
+from .btc_context import create_btc_context_snapshot
 
 
 def main():
@@ -32,6 +33,12 @@ def main():
     compare.add_argument("--runs-dir", default="artifacts/runs")
     compare.add_argument("--dataset-dir", default="artifacts/datasets/gramusdt-15m")
     compare.add_argument("--summary", default="artifacts/seed-comparison.json")
+    btc_context = sub.add_parser(
+        "btc-context-data",
+        help="Create immutable GRAMUSDT + BTC research-only context dataset (no training)",
+    )
+    btc_context.add_argument("--days", type=int, default=190)
+    btc_context.add_argument("--output", default="artifacts/datasets/gram-btc-context")
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -73,6 +80,9 @@ def main():
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         print(json.dumps(summary, ensure_ascii=False, indent=2))
+    elif args.command == "btc-context-data":
+        result = create_btc_context_snapshot(days=args.days, output_dir=args.output)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "ppo-research":
         from .rl_research import train_ppo_research
         result = train_ppo_research(
