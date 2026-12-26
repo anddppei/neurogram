@@ -12,6 +12,7 @@ from .btc_regime import run_btc_regime_study
 from .label_study import run_triple_barrier_cost_study
 from .tree_benchmark import run_tree_model_benchmark
 from .candle_ablation import run_candle_structure_ablation
+from .open_interest_volatility import run_open_interest_volatility_study
 
 
 def main():
@@ -75,7 +76,7 @@ def main():
     )
     candle_ablation.add_argument("--data", default="data/gramusdt_15m.csv")
     candle_ablation.add_argument("--output", default="artifacts/candle-structure-ablation")
-    ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
+    oi_study = sub.add_parser(\n        "open-interest-volatility-study",\n        help="Test whether finalized GRAMUSDT OI adds value for next-four-bar volatility",\n    )\n    oi_study.add_argument("--data", default="data/gramusdt_15m_with_oi.csv")\n    oi_study.add_argument("--output", default="artifacts/open-interest-volatility-study")\n    ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
     ppo.add_argument("--timesteps", type=int, default=50_000)
@@ -147,7 +148,7 @@ def main():
             output_dir=args.output,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
-    elif args.command == "ppo-research":
+    elif args.command == "open-interest-volatility-study":\n        result = run_open_interest_volatility_study(\n            data_path=args.data,\n            output_dir=args.output,\n        )\n        print(json.dumps(result, ensure_ascii=False, indent=2))\n    elif args.command == "ppo-research":
         from .rl_research import train_ppo_research
         result = train_ppo_research(
             data_path=args.data,
