@@ -24,7 +24,7 @@ test('Mini App keeps status diagnostics visible when paper-forward metrics are u
     status: 'observation_active',
     collectionStatus: 'data_collection_active',
     candleCount: 18239,
-    marketDataCollections: { openInterest: { status: 'fresh', sampleCount: 10, openInterestUsd: 987654, ageMinutes: 15 } },
+    marketDataCollections: { openInterest: { status: 'fresh', sampleCount: 10, openInterestUsd: 987654, ageMinutes: 15, recovery: { status: 'stalled' } } },
     message: 'Статус получен',
   };
   const window = {
@@ -52,6 +52,7 @@ test('Mini App keeps status diagnostics visible when paper-forward metrics are u
   assert.equal(element('observations').textContent, '12');
   assert.match(element('open-interest-usd').textContent, /987\s?654 USD/);
   assert.match(element('open-interest-age').textContent, /15 мин · свежее/);
+  assert.equal(element('open-interest-recovery').textContent, 'Остановлено · требуется проверка');
   assert.equal(element('settled-observations').textContent, '—');
   assert.match(element('message').textContent, /Paper-forward временно недоступен/);
   assert.match(element('message').textContent, /metrics endpoint unavailable/);
