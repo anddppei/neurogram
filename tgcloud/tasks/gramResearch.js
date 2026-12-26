@@ -43,12 +43,16 @@ export default async function gramResearchTask() {
 
     let fundingRatesFetched = 0;
     let fundingRatesInserted = 0;
+    let fundingPagesFetched = 0;
+    let fundingHistoryWindowLimited = null;
     let fundingHistoryError = null;
     let fundingCoverageStart = null;
     let fundingCoverageEnd = null;
     try {
-      const rates = await fetchFundingRateHistory({ fetchImpl: fetch, limit: 400 });
+      const rates = await fetchFundingRateHistory({ fetchImpl: fetch, limit: 400, maxPages: 10 });
       fundingRatesFetched = rates.length;
+      fundingPagesFetched = rates.pagesFetched;
+      fundingHistoryWindowLimited = rates.historyWindowLimited;
       fundingCoverageStart = rates[0]?.fundingTime ?? null;
       fundingCoverageEnd = rates[rates.length - 1]?.fundingTime ?? null;
       fundingRatesInserted = await persistFundingRates(rates, new Date());
@@ -76,6 +80,8 @@ export default async function gramResearchTask() {
       fundingCollection: 'public_realized_settlements',
       fundingRatesFetched,
       fundingRatesInserted,
+      fundingPagesFetched,
+      fundingHistoryWindowLimited,
       fundingCoverageStart,
       fundingCoverageEnd,
       fundingHistoryError,
