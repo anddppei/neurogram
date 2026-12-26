@@ -97,9 +97,13 @@ def run_open_interest_volatility_study(
         & np.isfinite(target)
     )
     price_features = price_features.loc[valid].reset_index(drop=True)
-    combined_features = pd.concat(
-        [price_features, oi_features.loc[valid].reset_index(drop=True)], axis=1
-    )
+    oi_valid = oi_features.loc[valid].reset_index(drop=True)
+    oi_without_usd = oi_valid[
+        [column for column in oi_valid.columns
+         if column.startswith(("oi_contracts_", "oi_base_"))]
+    ]
+    combined_features = pd.concat([price_features, oi_valid], axis=1)
+    non_usd_features = pd.concat([price_features, oi_without_usd], axis=1)
     y = np.log(target.loc[valid].to_numpy(dtype=float) + 1e-12)
     if len(y) < 1200:
         raise ValueError("insufficient valid pre-holdout rows after feature warm-up")
@@ -110,7 +114,8 @@ def run_open_interest_volatility_study(
         fold_result = {"fold": fold_number}
         for name, features in (
             ("price_only", price_features),
-            ("price_plus_oi", combined_features),
+            ("price_plus_oi_without_usd", non_usd_features),
+            ("price_plus_oi_with_usd", combined_features),
         ):
             model = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
             model.fit(features.iloc[train_idx], y[train_idx])
@@ -122,13 +127,19 @@ def run_open_interest_volatility_study(
                 "r2_log_realized_volatility": float(r2_score(y[test_idx], predicted)),
             }
         base_mae = fold_result["price_only"]["mae_log_realized_volatility"]
-        oi_mae = fold_result["price_plus_oi"]["mae_log_realized_volatility"]
-        fold_result["oi_mae_improvement_fraction"] = float(
-            (base_mae - oi_mae) / base_mae if base_mae > 0 else 0.0
-        )
+        for variant in ("without_usd", "with_usd"):
+            oi_mae = fold_result[f"price_plus_oi_{variant}"]["mae_log_realized_volatility"]
+            fold_result[f"oi_{variant}_mae_improvement_fraction"] = float(
+                (base_mae - oi_mae) / base_mae if base_mae > 0 else 0.0
+            )
         folds.append(fold_result)
 
-    improvements = [fold["oi_mae_improvement_fraction"] for fold in folds]
+    improvements_without_usd = [
+        fold["oi_without_usd_mae_improvement_fraction"] for fold in folds
+    ]
+    improvements_with_usd = [
+        fold["oi_with_usd_mae_improvement_fraction"] for fold in folds
+    ]
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
     report = {
@@ -158,12 +169,25 @@ def run_open_interest_volatility_study(
         },
         "folds": folds,
         "summary": {
-            "median_oi_mae_improvement_fraction": float(np.median(improvements)),
-            "positive_folds": int(sum(value > 0 for value in improvements)),
-            "fold_count": len(folds),
-            "supports_incremental_oi_value": bool(
-                all(value > 0 for value in improvements)
+            "median_oi_mae_improvement_without_usd_fraction": float(
+                np.median(improvements_without_usd)
             ),
+            "positive_folds_without_usd": int(
+                sum(value > 0 for value in improvements_without_usd)
+            ),
+            "supports_incremental_oi_value_without_usd": bool(
+                all(value > 0 for value in improvements_without_usd)
+            ),
+            "median_oi_mae_improvement_with_usd_fraction": float(
+                np.median(improvements_with_usd)
+            ),
+            "positive_folds_with_usd": int(
+                sum(value > 0 for value in improvements_with_usd)
+            ),
+            "supports_incremental_oi_value_with_usd": bool(
+                all(value > 0 for value in improvements_with_usd)
+            ),
+            "fold_count": len(folds),
         },
         "interpretation": (
             "Exploratory evidence only. A positive result is not a promotion gate; "
