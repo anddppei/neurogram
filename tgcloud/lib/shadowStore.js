@@ -1,5 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, desc, eq, gte, lte } from 'sdk/db';
+import { resolveOpenInterestStorageId } from './okx.js';
 import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestRecoveryState, openInterestSamples, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
@@ -385,22 +386,13 @@ export async function persistOpenInterestSamples(samples, retrievedAt = new Date
   const existing = await db.select().from(openInterestSamples)
     .where(and(gte(openInterestSamples.observedAt, first), lte(openInterestSamples.observedAt, last)))
     .all();
-  const byId = new Map(existing.map((row) => [row.openInterestId, row]));
   const rowsToInsert = [];
 
   for (const sample of ordered) {
-    const prior = byId.get(sample.openInterestId);
-    if (prior) {
-      if (prior.sourceHash !== sample.sourceHash
-          || prior.openInterestContracts !== sample.openInterestContracts
-          || prior.openInterestBase !== sample.openInterestBase
-          || prior.openInterestUsd !== sample.openInterestUsd) {
-        throw new Error(`Immutable OKX open-interest sample changed: ${sample.openInterestId}`);
-      }
-      continue;
-    }
+    const storageId = resolveOpenInterestStorageId(sample, existing, retrievedAt);
+    if (!storageId) continue;
     rowsToInsert.push({
-      openInterestId: sample.openInterestId,
+      openInterestId: storageId,
       symbol: sample.symbol,
       instrument: sample.instrument,
       interval: sample.interval,
@@ -445,7 +437,7 @@ export async function persistOpenInterestSamples(samples, retrievedAt = new Date
 
 export async function getLatestOpenInterestSample() {
   return db.select().from(openInterestSamples)
-    .orderBy(desc(openInterestSamples.observedAt)).limit(1).get();
+    .orderBy(desc(openInterestSamples.observedAt), desc(openInterestSamples.retrievedAt)).limit(1).get();
 }
 
 export async function getNextOpenInterestRecovery() {

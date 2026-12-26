@@ -1,5 +1,5 @@
 import { fetch } from 'sdk';
-import { fetchOpenInterestHistory } from '../lib/okx.js';
+import { fetchOpenInterestHistory, filterClosedOpenInterestSamples } from '../lib/okx.js';
 import {
   getLatestOpenInterestSample,
   getNextOpenInterestRecovery,
@@ -13,11 +13,12 @@ const BAR_MS = 15 * 60 * 1000;
 export default async function gramOpenInterestResearchTask() {
   const startedAt = new Date();
   const nowMs = Date.now();
-  const samples = await fetchOpenInterestHistory({
+  const fetchedSamples = await fetchOpenInterestHistory({
     fetchImpl: fetch,
     nowMs,
     limit: 100,
   });
+  const samples = filterClosedOpenInterestSamples(fetchedSamples, nowMs);
   const latestBeforeInsert = await getLatestOpenInterestSample();
   const inserted = await persistOpenInterestSamples(samples, new Date());
 
@@ -51,13 +52,14 @@ export default async function gramOpenInterestResearchTask() {
   if (recovery) {
     const cursorMs = Date.parse(recovery.cursorObservedAt);
     const targetMs = Date.parse(recovery.targetObservedAt);
-    const page = await fetchOpenInterestHistory({
+    const fetchedPage = await fetchOpenInterestHistory({
       fetchImpl: fetch,
       nowMs,
       limit: 100,
       end: cursorMs,
       requireFresh: false,
     });
+    const page = filterClosedOpenInterestSamples(fetchedPage, nowMs);
     if (!page.length) {
       await updateOpenInterestRecovery({
         recoveryId: recovery.recoveryId,
