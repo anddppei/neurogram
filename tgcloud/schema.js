@@ -152,3 +152,18 @@ export const openInterestSamples = table('open_interest_samples', {
   byObservedAt: index('idx_open_interest_observed_at').on(t.observedAt),
   byInstrumentInterval: index('idx_open_interest_instrument_interval').on(t.instrument, t.interval),
 }));
+
+
+export const openInterestRecoveryState = table('open_interest_recovery_state', {
+  recoveryId: text('recovery_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  interval: text('interval').notNull(),
+  targetObservedAt: text('target_observed_at').notNull(),
+  cursorObservedAt: text('cursor_observed_at').notNull(),
+  status: text('status').notNull(),
+  lastPageCount: integer('last_page_count').notNull().default(0),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byStatusUpdated: index('idx_open_interest_recovery_status_updated').on(t.status, t.updatedAt),
+  bySymbolInterval: index('idx_open_interest_recovery_symbol_interval').on(t.symbol, t.interval),
+}));
