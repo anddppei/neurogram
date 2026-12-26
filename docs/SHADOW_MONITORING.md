@@ -104,5 +104,13 @@ permissions.
 - Status reports sample count and freshness independently of the core model
   heartbeat. Empty history is reported as no data; API errors remain visible
   in task execution.
+- Each 15m collection run checks continuity inside the latest bounded page and
+  against the last durable observation. Detected gaps create a durable recovery
+  cursor; at most one historical page of 100 samples is fetched per run. The
+  cursor advances backward until it reaches the older anchor, and recovered
+  rows are stored idempotently with the same immutable source checks.
+- Recovery state (pending/completed/stalled, target, cursor, last page count)
+  is exposed in the status endpoint. A stalled historical request is visible
+  rather than silently treated as a complete time series.
 - This collector does not add another tradable asset, generate forecasts, or
   enable real orders.
