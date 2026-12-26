@@ -104,3 +104,42 @@ def test_ppo_research_rejects_non_contiguous_feature_rows():
         _require_contiguous_rows(
             np.array([False, True, True, False, True]), "validation"
         )
+
+
+
+def test_ppo_volume_feature_is_finite_after_zero_volume():
+    import pandas as pd
+
+    from neurogram.rl_research import _build_ppo_features, _require_contiguous_rows
+
+    candles = pd.DataFrame({
+        "open": np.linspace(10.0, 12.9, 30),
+        "high": np.linspace(10.1, 13.0, 30),
+        "low": np.linspace(9.9, 12.8, 30),
+        "close": np.linspace(10.0, 12.9, 30),
+        "volume": np.full(30, 100.0),
+    })
+    candles.loc[10, "volume"] = 0.0
+    features = _build_ppo_features(candles)
+
+    assert np.isfinite(features["volume_change"].iloc[10])
+    assert np.isfinite(features["volume_change"].iloc[11])
+    assert features["volume_change"].iloc[11] == pytest.approx(np.log1p(100.0))
+    valid = features.notna().all(axis=1).to_numpy(copy=True)
+    _require_contiguous_rows(valid, "training", features)
+
+
+def test_ppo_volume_feature_rejects_negative_or_non_finite_volume():
+    import pandas as pd
+
+    from neurogram.rl_research import _build_ppo_features
+
+    candles = pd.DataFrame({
+        "open": [1.0, 1.1, 1.2],
+        "high": [1.1, 1.2, 1.3],
+        "low": [0.9, 1.0, 1.1],
+        "close": [1.0, 1.1, 1.2],
+        "volume": [10.0, -1.0, 12.0],
+    })
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        _build_ppo_features(candles)
