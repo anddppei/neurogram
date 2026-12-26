@@ -7,14 +7,39 @@
   function callEndpoint(name) {
     return new Promise((resolve, reject) => {
       if (typeof tg?.Serverless?.call !== 'function') {
-        reject(new Error('Telegram Serverless API недоступен'));
+        const error = new Error('Для загрузки данных откройте Mini App через Telegram. Прямая ссылка показывает только оболочку приложения.');
+        error.code = 'TELEGRAM_CONTEXT_REQUIRED';
+        reject(error);
         return;
       }
       tg.Serverless.call(name, {}, (error, result) => {
-        if (error) reject(new Error(error.message || 'Ошибка TGCloud endpoint'));
-        else resolve(result);
+        if (error) {
+          const failure = new Error(error.message || 'Ошибка TGCloud endpoint');
+          failure.code = error.code || error.status || null;
+          reject(failure);
+        } else resolve(result);
       });
     });
+  }
+
+  function showTelegramRequired() {
+    $('model').textContent = 'Требуется Telegram';
+    $('trained').textContent = '—';
+    $('last-candle').textContent = '—';
+    $('observation-age').textContent = '—';
+    $('cycle-write').textContent = 'Данные защищены';
+    $('signal').textContent = 'Отключены · режим наблюдения';
+    $('health').textContent = 'Нет Telegram initData';
+    $('collection').textContent = 'Доступно в Telegram';
+    $('candles').textContent = '—';
+    $('observations').textContent = '—';
+    $('probability').textContent = '—';
+    for (const id of [
+      'settled-observations', 'pending-observations', 'directional-trades',
+      'abstained-observations', 'net-win-rate', 'profit-factor',
+      'mean-net-return', 'net-return-sum',
+    ]) $(id).textContent = '—';
+    $('message').textContent = 'Прямая ссылка открывает интерфейс, но Telegram Serverless не передаёт браузеру данные авторизации. Чтобы увидеть реальные показатели NEUROGRAM, откройте Mini App из меню бота в Telegram. Публичный доступ к базе не включён.';
   }
 
   const percent = (value) => value == null ? '—' : `${(value * 100).toFixed(2)}%`;
@@ -85,6 +110,14 @@
       }
       $('message').textContent = status.message || 'Состояние обновлено.';
     } catch (error) {
+      const message = String(error.message || '');
+      if (error.code === 'TELEGRAM_CONTEXT_REQUIRED'
+        || error.code === 401
+        || error.code === '401'
+        || /init.?data|unauthorized|401/i.test(message)) {
+        showTelegramRequired();
+        return;
+      }
       $('model').textContent = 'Нет данных';
       $('health').textContent = 'API недоступен';
       $('collection').textContent = 'Нет данных';
