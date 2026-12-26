@@ -18,22 +18,28 @@ GRAMUSDT 15m. It must not create, simulate, or submit exchange orders.
 5. Publish aggregate counts, directional hit rate, net win rate, net profit
    factor, and hypothetical net return to the Mini App only after settlement.
 
-## Current implementation status (2026-12-25)
+## Current implementation status (2026-12-26)
 
-- TGCloud persistent SQLite schema is deployed for `market_candles`,
-  `shadow_forecasts`, `shadow_forecast_events`, and `system_runs`.
-- `persistClosedCandles` stores closed OKX candles with immutable source hashes
-  and rejects a conflicting payload for an existing candle ID.
-- `settleDueForecasts` can settle already-persisted due forecasts, writes an
-  append-only settlement event, and marks the forecast settled.
-- The scheduled `gramResearch` task currently fetches and persists the latest
-  closed candles and runs settlement recovery. It does **not** yet call the
-  candidate inference function or create forecasts.
-- The compact GRU-16 JavaScript inference implementation and parity tests exist,
-  but the newly trained candidate artifact has not been installed as an
-  approved TGCloud model version.
-- Therefore prospective forecast collection has not started; empty shadow
-  metrics must not be interpreted as a zero-return strategy.
+- TGCloud persistent storage includes closed market candles, immutable
+  inference observations, realized funding records, mark-price candles,
+  shadow forecast/event tables, and system-run diagnostics.
+- The scheduled `gramResearch` task runs every 15 minutes. It fetches closed
+  GRAMUSDT 15m candles, persists immutable source hashes, runs the pinned
+  compact GRU-16 inference artifact, and stores an inference-only observation.
+- Forecast creation remains disabled. The inference observations are not
+  directional forecasts, simulated orders, or a Champion promotion.
+- Funding and mark-price collection run as separate scheduled tasks
+  (`gramFundingResearch` and `gramMarkPriceResearch`) so public market-data
+  ingestion cannot consume the core inference task's short wall-time budget.
+  Both collectors persist immutable source hashes; the status endpoint reports
+  their freshness independently.
+- Paper-forward evaluation reports fixed-threshold outcomes and probability
+  quality diagnostics. Portfolio replay reports fixed-notional, after-cost
+  results and observed funding cash flows. Funding-adjusted PnL remains
+  unavailable until historical settlement cadence can be verified.
+- Empty shadow-forecast metrics must not be interpreted as a zero-return
+  strategy: forecast creation is intentionally disabled while prospective
+  inference observations accumulate.
 
 ## Required storage guarantees
 

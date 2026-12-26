@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { asc } from 'sdk/db';
-import { fundingRates, inferenceObservations, marketCandles } from '../schema.js';
+import { fundingRates, inferenceObservations, marketCandles, markPriceCandles } from '../schema.js';
 import { evaluatePaperForwardObservations } from '../lib/paperForward.js';
 import { evaluatePortfolioReplay } from '../lib/portfolioReplay.js';
 
@@ -11,6 +11,8 @@ export default async function getPaperForwardMetrics() {
     .orderBy(asc(marketCandles.closeTime)).all();
   const funding = await db.select().from(fundingRates)
     .orderBy(asc(fundingRates.fundingTime)).all();
+  const markPrices = await db.select().from(markPriceCandles)
+    .orderBy(asc(markPriceCandles.closeTime)).all();
 
   const paperForward = evaluatePaperForwardObservations({
     observations,
@@ -23,6 +25,7 @@ export default async function getPaperForwardMetrics() {
     observations,
     candles,
     fundingRates: funding,
+    markPriceCandles: markPrices,
     horizonBars: 4,
     initialCapital: 10_000,
     maxConcurrentPositions: 4,
@@ -34,6 +37,6 @@ export default async function getPaperForwardMetrics() {
     ...paperForward,
     portfolioReplay,
     status: 'observational_only',
-    note: 'Fixed-threshold prospective evaluation only. Portfolio funding is estimated from OKX realized settlement rates with an explicitly disclosed 15m close price proxy; funding-adjusted PnL is withheld when rate-time coverage is incomplete. Metrics do not authorize candidate promotion or trading.',
+    note: 'Fixed-threshold prospective evaluation only. Portfolio funding cash flows use OKX realized settlement rates and matching 15m mark-price candle closes as boundary proxies; funding-adjusted PnL remains withheld until settlement cadence can be verified. Metrics do not authorize candidate promotion or trading.',
   };
 }

@@ -1,5 +1,6 @@
 const OKX_CANDLES_URL = 'https://www.okx.com/api/v5/market/candles';
 const OKX_FUNDING_HISTORY_URL = 'https://www.okx.com/api/v5/public/funding-rate-history';
+const OKX_MARK_PRICE_CANDLES_URL = 'https://www.okx.com/api/v5/market/mark-price-candles';
 const SYMBOL = 'GRAMUSDT';
 const INSTRUMENT = 'GRAM-USDT-SWAP';
 const INTERVAL = '15m';
@@ -89,6 +90,73 @@ export async function fetchClosedCandles({
   const latestAgeMs = nowMs - candles[candles.length - 1].closeTimeMs;
   if (latestAgeMs < 0 || latestAgeMs > 30 * 60 * 1000) {
     throw new Error('Latest confirmed OKX 15m candle is stale');
+  }
+  return candles;
+}
+
+
+export async function fetchClosedMarkPriceCandles({
+  fetchImpl,
+  nowMs = Date.now(),
+  limit = 100,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+  if (!Number.isInteger(limit) || limit < 5 || limit > 100) {
+    throw new RangeError('mark-price candle limit must be an integer between 5 and 100');
+  }
+
+  const url = `${OKX_MARK_PRICE_CANDLES_URL}?instId=${INSTRUMENT}&bar=${INTERVAL}&limit=${limit}`;
+  const response = await fetchImpl(url);
+  if (!response.ok) throw new Error(`OKX mark-price candles HTTP error: ${response.status}`);
+  const payload = await response.json();
+  if (payload?.code !== '0' || !Array.isArray(payload.data)) {
+    throw new Error(`OKX mark-price candles API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+  }
+
+  const byOpenTime = new Map();
+  for (const row of payload.data) {
+    if (!Array.isArray(row) || row.length < 6) {
+      throw new Error('Unexpected OKX mark-price candle schema');
+    }
+    const openTimeMs = Number(row[0]);
+    if (!Number.isSafeInteger(openTimeMs) || openTimeMs <= 0) {
+      throw new Error('Invalid OKX mark-price candle timestamp');
+    }
+    const closeTimeMs = openTimeMs + INTERVAL_MS;
+    if (row[5] !== '1' || closeTimeMs > nowMs) continue;
+
+    const open = finitePositive(row[1], 'mark open');
+    const high = finitePositive(row[2], 'mark high');
+    const low = finitePositive(row[3], 'mark low');
+    const close = finitePositive(row[4], 'mark close');
+    if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) {
+      throw new Error('OKX returned inconsistent mark-price OHLC values');
+    }
+    byOpenTime.set(openTimeMs, {
+      markPriceCandleId: `${INSTRUMENT}:${INTERVAL}:mark:${openTimeMs}`,
+      symbol: SYMBOL,
+      instrument: INSTRUMENT,
+      interval: INTERVAL,
+      openTime: new Date(openTimeMs).toISOString(),
+      closeTime: new Date(closeTimeMs).toISOString(),
+      openTimeMs,
+      closeTimeMs,
+      open,
+      high,
+      low,
+      close,
+      sourceHash: await sha256(row),
+      rawPayload: row,
+      confirm: true,
+    });
+  }
+
+  const candles = [...byOpenTime.values()].sort((a, b) => a.openTimeMs - b.openTimeMs);
+  if (!candles.length) throw new Error('OKX returned no fully closed GRAMUSDT 15m mark-price candles');
+  const latestAgeMs = nowMs - candles[candles.length - 1].closeTimeMs;
+  if (latestAgeMs < 0 || latestAgeMs > 30 * 60 * 1000) {
+    throw new Error('Latest confirmed OKX 15m mark-price candle is stale');
   }
   return candles;
 }

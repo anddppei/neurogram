@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
-import { inferenceObservations, marketCandles, shadowForecasts, systemRuns } from '../schema.js';
+import { fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowForecasts, systemRuns } from '../schema.js';
 import { evaluatePaperHeartbeat } from '../lib/heartbeat.js';
 
 export default async function getStatus() {
@@ -12,7 +12,13 @@ export default async function getStatus() {
     .orderBy(desc(inferenceObservations.createdAt)).limit(1).get();
   const latestCandle = await db.select().from(marketCandles)
     .orderBy(desc(marketCandles.closeTime)).limit(1).get();
+  const latestFunding = await db.select().from(fundingRates)
+    .orderBy(desc(fundingRates.fundingTime)).limit(1).get();
+  const latestMarkPrice = await db.select().from(markPriceCandles)
+    .orderBy(desc(markPriceCandles.closeTime)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
+  const fundingRateCount = await db.$count(fundingRates);
+  const markPriceCandleCount = await db.$count(markPriceCandles);
   const forecastCount = await db.$count(shadowForecasts);
   const inferenceObservationCount = await db.$count(inferenceObservations);
   const nowMs = Date.now();
@@ -23,6 +29,8 @@ export default async function getStatus() {
     && observationAgeMs >= 0
     && observationAgeMs <= 30 * 60 * 1000;
   const heartbeat = evaluatePaperHeartbeat({ latestRun, latestInference, latestCandle, nowMs });
+  const fundingAgeMs = latestFunding ? nowMs - Date.parse(latestFunding.fundingTime) : null;
+  const markPriceAgeMs = latestMarkPrice ? nowMs - Date.parse(latestMarkPrice.closeTime) : null;
 
   return {
     symbol: 'GRAMUSDT',
@@ -50,6 +58,22 @@ export default async function getStatus() {
       realOrdersEnabled: latestRun.details?.realOrdersEnabled ?? false,
     } : null,
     candleCount,
+    marketDataCollections: {
+      funding: {
+        status: fundingAgeMs !== null && fundingAgeMs >= 0 && fundingAgeMs <= 24 * 60 * 60 * 1000
+          ? 'fresh' : latestFunding ? 'stale' : 'unavailable',
+        recordCount: fundingRateCount,
+        latestFundingTime: latestFunding?.fundingTime ?? null,
+        ageMinutes: fundingAgeMs === null ? null : Math.round(fundingAgeMs / 60000),
+      },
+      markPrice: {
+        status: markPriceAgeMs !== null && markPriceAgeMs >= 0 && markPriceAgeMs <= 30 * 60 * 1000
+          ? 'fresh' : latestMarkPrice ? 'stale' : 'unavailable',
+        candleCount: markPriceCandleCount,
+        latestCloseTime: latestMarkPrice?.closeTime ?? null,
+        ageMinutes: markPriceAgeMs === null ? null : Math.round(markPriceAgeMs / 60000),
+      },
+    },
     forecastCount,
     modelStatus: observationFresh ? 'observation_active'
       : latestInference ? 'observation_stale' : 'deployed_waiting_for_first_inference',

@@ -11,23 +11,25 @@ function finite(value, name) {
 
 /**
  * Fixed-notional, long/short portfolio replay for GRAMUSDT observations.
- * Funding uses OKX realized settlement rates and the exact 15m candle close
- * at each funding timestamp as a documented proxy for the unavailable mark
- * price. Funding-adjusted results are withheld unless rate-time coverage
- * brackets every settled trade and every funding event has a matching candle.
+ * Funding uses OKX realized settlement rates and the matching OKX 15m
+ * mark-price candle close at each settlement timestamp. The candle close is
+ * still a boundary proxy rather than the instantaneous mark price. Complete
+ * funding-adjusted results remain withheld until settlement cadence is verified.
  */
 export function evaluatePortfolioReplay({
   observations,
   candles,
   fundingRates = [],
+  markPriceCandles = [],
   horizonBars = 4,
   initialCapital = 10_000,
   maxConcurrentPositions = 4,
   feeRatePerSide = 0.0005,
   slippageRatePerSide = 0.0002,
 }) {
-  if (!Array.isArray(observations) || !Array.isArray(candles) || !Array.isArray(fundingRates)) {
-    throw new TypeError('observations, candles and fundingRates must be arrays');
+  if (!Array.isArray(observations) || !Array.isArray(candles)
+      || !Array.isArray(fundingRates) || !Array.isArray(markPriceCandles)) {
+    throw new TypeError('observations, candles, fundingRates and markPriceCandles must be arrays');
   }
   if (!Number.isInteger(horizonBars) || horizonBars < 1 || horizonBars > 96) {
     throw new RangeError('horizonBars must be an integer from 1 to 96');
@@ -43,7 +45,10 @@ export function evaluatePortfolioReplay({
   const orderedCandles = [...candles].filter((c) => c.symbol === SYMBOL && c.interval === INTERVAL)
     .sort((a, b) => Date.parse(a.openTime) - Date.parse(b.openTime));
   const byOpen = new Map(orderedCandles.map((c) => [c.openTime, c]));
-  const byClose = new Map(orderedCandles.map((c) => [c.closeTime, c]));
+  const orderedMarkPriceCandles = [...markPriceCandles]
+    .filter((c) => c.symbol === SYMBOL && c.instrument === INSTRUMENT && c.interval === INTERVAL)
+    .sort((a, b) => Date.parse(a.openTime) - Date.parse(b.openTime));
+  const markPriceByClose = new Map(orderedMarkPriceCandles.map((c) => [c.closeTime, c]));
   const candleIndex = new Map(orderedCandles.map((c, i) => [c.openTime, i]));
   const byCandleId = new Map(orderedCandles.map((c) => [c.candleId, c]));
   const orderedFunding = fundingRates
@@ -143,14 +148,14 @@ export function evaluatePortfolioReplay({
         let fundingMarkMissing = false;
         for (const rate of orderedFunding) {
           if (rate.fundingTimeMs <= entryMs || rate.fundingTimeMs > exitMs) continue;
-          const fundingCandle = byClose.get(rate.fundingTime);
-          if (!fundingCandle) {
+          const fundingMarkCandle = markPriceByClose.get(rate.fundingTime);
+          if (!fundingMarkCandle) {
             fundingMarkMissing = true;
             continue;
           }
           // Linear USDT swap: keep base quantity fixed, value it at the
-          // 15m close proxy, then apply the realized settlement rate.
-          const positionValueAtSettlement = position.notional * (fundingCandle.close / position.entryPrice);
+          // OKX mark-price candle close at settlement, then apply realizedRate.
+          const positionValueAtSettlement = position.notional * (fundingMarkCandle.close / position.entryPrice);
           tradeFundingPnl -= position.direction * positionValueAtSettlement * rate.realizedRate;
         }
         const tradeBracketed = fundingStartMs !== null
@@ -240,9 +245,10 @@ export function evaluatePortfolioReplay({
     fundingCoverageStart: orderedFunding[0]?.fundingTime ?? null,
     fundingCoverageEnd: orderedFunding[orderedFunding.length - 1]?.fundingTime ?? null,
     fundingRateField: 'realizedRate_only',
-    fundingPricePolicy: '15m_candle_close_proxy_at_exact_funding_timestamp_not_exchange_mark_price',
+    markPriceCandlesAvailable: orderedMarkPriceCandles.length,
+    fundingPricePolicy: 'OKX_15m_mark_price_candle_close_at_exact_funding_timestamp_boundary_proxy',
     fundingSettlementRule: 'fundingTime strictly after entry and at or before exit',
-    fundingNote: 'Observed funding cash-flow estimates use OKX realized rates and a 15m close proxy. The history endpoint does not expose a guaranteed expected settlement cadence for each historical interval; therefore complete funding coverage cannot be proven from timestamps alone and funding-adjusted net PnL is always withheld pending cadence verification and exchange mark-price data.',
+    fundingNote: 'Observed funding cash-flow estimates use OKX realized rates and the matching OKX 15m mark-price candle close at settlement. This is a candle-boundary proxy, not the instantaneous mark price. The history endpoint does not expose a guaranteed expected settlement cadence for each historical interval; therefore complete funding coverage cannot be proven from timestamps alone and funding-adjusted net PnL remains withheld pending cadence verification.',
     leverage: 1,
     reinvestment: false,
     historicalHoldoutAccessed: false,

@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, eq, gte, lte } from 'sdk/db';
-import { fundingRates, inferenceObservations, marketCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
@@ -47,6 +47,70 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   return inserted;
 }
 
+
+export async function persistMarkPriceCandles(candles, retrievedAt = new Date()) {
+  if (!Array.isArray(candles) || candles.length === 0) return 0;
+  const first = candles[0].openTime;
+  const last = candles[candles.length - 1].openTime;
+  const existing = await db.select().from(markPriceCandles)
+    .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
+    .all();
+  const byId = new Map(existing.map((row) => [row.markPriceCandleId, row]));
+  const rowsToInsert = [];
+
+  for (const candle of candles) {
+    const prior = byId.get(candle.markPriceCandleId);
+    if (prior) {
+      if (prior.sourceHash !== candle.sourceHash) {
+        throw new Error(`Immutable OKX mark-price candle changed: ${candle.markPriceCandleId}`);
+      }
+      continue;
+    }
+    rowsToInsert.push({
+      markPriceCandleId: candle.markPriceCandleId,
+      symbol: candle.symbol,
+      instrument: candle.instrument,
+      interval: candle.interval,
+      openTime: candle.openTime,
+      closeTime: candle.closeTime,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      sourceHash: candle.sourceHash,
+      rawPayload: candle.rawPayload,
+      retrievedAt,
+    });
+  }
+
+  let inserted = 0;
+  for (let offset = 0; offset < rowsToInsert.length; offset += 40) {
+    const batch = rowsToInsert.slice(offset, offset + 40);
+    try {
+      await db.insert(markPriceCandles).values(batch).run();
+      inserted += batch.length;
+    } catch (error) {
+      const raced = await db.select().from(markPriceCandles)
+        .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
+        .all();
+      const racedById = new Map(raced.map((row) => [row.markPriceCandleId, row]));
+      const missing = [];
+      for (const row of batch) {
+        const prior = racedById.get(row.markPriceCandleId);
+        if (prior && prior.sourceHash !== row.sourceHash) {
+          throw new Error(`Immutable OKX mark-price candle changed: ${row.markPriceCandleId}`);
+        }
+        if (!prior) missing.push(row);
+      }
+      if (missing.length) {
+        await db.insert(markPriceCandles).values(missing).run();
+        inserted += missing.length;
+      }
+    }
+  }
+  return inserted;
+}
+
 export async function persistFundingRates(rates, retrievedAt = new Date()) {
   if (!Array.isArray(rates) || rates.length === 0) return 0;
   const first = rates[0].fundingTime;
@@ -55,7 +119,7 @@ export async function persistFundingRates(rates, retrievedAt = new Date()) {
     .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
     .all();
   const byId = new Map(existing.map((row) => [row.fundingId, row]));
-  let inserted = 0;
+  const rowsToInsert = [];
 
   for (const rate of rates) {
     const prior = byId.get(rate.fundingId);
@@ -67,25 +131,44 @@ export async function persistFundingRates(rates, retrievedAt = new Date()) {
       }
       continue;
     }
+    rowsToInsert.push({
+      fundingId: rate.fundingId,
+      symbol: rate.symbol,
+      instrument: rate.instrument,
+      fundingTime: rate.fundingTime,
+      realizedRate: rate.realizedRate,
+      fundingRate: rate.fundingRate,
+      method: rate.method,
+      formulaType: rate.formulaType,
+      sourceHash: rate.sourceHash,
+      rawPayload: rate.rawPayload,
+      retrievedAt,
+    });
+  }
+
+  let inserted = 0;
+  for (let offset = 0; offset < rowsToInsert.length; offset += 40) {
+    const batch = rowsToInsert.slice(offset, offset + 40);
     try {
-      await db.insert(fundingRates).values({
-        fundingId: rate.fundingId,
-        symbol: rate.symbol,
-        instrument: rate.instrument,
-        fundingTime: rate.fundingTime,
-        realizedRate: rate.realizedRate,
-        fundingRate: rate.fundingRate,
-        method: rate.method,
-        formulaType: rate.formulaType,
-        sourceHash: rate.sourceHash,
-        rawPayload: rate.rawPayload,
-        retrievedAt,
-      }).run();
-      inserted += 1;
+      await db.insert(fundingRates).values(batch).run();
+      inserted += batch.length;
     } catch (error) {
       const raced = await db.select().from(fundingRates)
-        .where(eq(fundingRates.fundingId, rate.fundingId)).get();
-      if (!raced || raced.sourceHash !== rate.sourceHash) throw error;
+        .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
+        .all();
+      const racedById = new Map(raced.map((row) => [row.fundingId, row]));
+      const missing = [];
+      for (const row of batch) {
+        const prior = racedById.get(row.fundingId);
+        if (prior && prior.sourceHash !== row.sourceHash) {
+          throw new Error(`Immutable OKX funding record changed: ${row.fundingId}`);
+        }
+        if (!prior) missing.push(row);
+      }
+      if (missing.length) {
+        await db.insert(fundingRates).values(missing).run();
+        inserted += missing.length;
+      }
     }
   }
   return inserted;
