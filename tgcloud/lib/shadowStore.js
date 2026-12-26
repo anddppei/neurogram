@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, desc, eq, gte, lte } from 'sdk/db';
-import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestSamples, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestRecoveryState, openInterestSamples, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
@@ -440,4 +440,53 @@ export async function persistOpenInterestSamples(samples, retrievedAt = new Date
     }
   }
   return inserted;
+}
+
+
+export async function getLatestOpenInterestSample() {
+  return db.select().from(openInterestSamples)
+    .orderBy(desc(openInterestSamples.observedAt)).limit(1).get();
+}
+
+export async function getNextOpenInterestRecovery() {
+  return db.select().from(openInterestRecoveryState)
+    .where(eq(openInterestRecoveryState.status, 'pending'))
+    .orderBy(asc(openInterestRecoveryState.updatedAt))
+    .limit(1).get();
+}
+
+export async function startOpenInterestRecovery({
+  olderObservedAt, newerObservedAt, updatedAt = new Date(),
+}) {
+  const recoveryId = `GRAMUSDT:15m:${olderObservedAt}:${newerObservedAt}`;
+  const existing = await db.select().from(openInterestRecoveryState)
+    .where(eq(openInterestRecoveryState.recoveryId, recoveryId)).get();
+  if (existing) return existing.status === 'pending' ? existing : null;
+  try {
+    await db.insert(openInterestRecoveryState).values({
+      recoveryId,
+      symbol: 'GRAMUSDT',
+      interval: '15m',
+      targetObservedAt: olderObservedAt,
+      cursorObservedAt: newerObservedAt,
+      status: 'pending',
+      lastPageCount: 0,
+      updatedAt,
+    }).run();
+  } catch (error) {
+    const raced = await db.select().from(openInterestRecoveryState)
+      .where(eq(openInterestRecoveryState.recoveryId, recoveryId)).get();
+    if (!raced) throw error;
+  }
+  return db.select().from(openInterestRecoveryState)
+    .where(eq(openInterestRecoveryState.recoveryId, recoveryId)).get();
+}
+
+export async function updateOpenInterestRecovery({
+  recoveryId, cursorObservedAt, status, lastPageCount, updatedAt = new Date(),
+}) {
+  await db.update(openInterestRecoveryState)
+    .set({ cursorObservedAt, status, lastPageCount, updatedAt })
+    .where(eq(openInterestRecoveryState.recoveryId, recoveryId))
+    .run();
 }

@@ -330,6 +330,8 @@ export async function fetchOpenInterestHistory({
   fetchImpl,
   nowMs = Date.now(),
   limit = 100,
+  end = null,
+  requireFresh = true,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
   if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
@@ -337,7 +339,12 @@ export async function fetchOpenInterestHistory({
     throw new RangeError('open-interest history limit must be an integer between 1 and 100');
   }
 
-  const url = `${OKX_OPEN_INTEREST_HISTORY_URL}?instId=${INSTRUMENT}&period=15m&limit=${limit}`;
+  if (end !== null && (!Number.isSafeInteger(Number(end)) || Number(end) <= 0)) {
+    throw new RangeError('open-interest history end must be a positive millisecond timestamp');
+  }
+  if (typeof requireFresh !== 'boolean') throw new TypeError('requireFresh must be a boolean');
+  const endParam = end === null ? '' : `&end=${Number(end)}`;
+  const url = `${OKX_OPEN_INTEREST_HISTORY_URL}?instId=${INSTRUMENT}&period=15m&limit=${limit}${endParam}`;
   const response = await fetchImpl(url);
   if (!response.ok) throw new Error(`OKX open-interest history HTTP error: ${response.status}`);
   const payload = await response.json();
@@ -379,8 +386,11 @@ export async function fetchOpenInterestHistory({
   const samples = [...byTimestamp.values()].sort((a, b) => a.timestampMs - b.timestampMs);
   if (samples.length) {
     const latestAgeMs = nowMs - samples[samples.length - 1].timestampMs;
-    if (latestAgeMs < -60_000 || latestAgeMs > 60 * 60 * 1000) {
+    if (requireFresh && (latestAgeMs < -60_000 || latestAgeMs > 60 * 60 * 1000)) {
       throw new Error('Latest OKX GRAMUSDT open-interest sample is stale');
+    }
+    if (end !== null && samples[samples.length - 1].timestampMs >= Number(end)) {
+      throw new Error('OKX historical open-interest pagination did not move before its end cursor');
     }
   }
   return samples;
