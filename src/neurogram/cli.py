@@ -11,6 +11,7 @@ from .btc_experiment import run_btc_context_comparison
 from .btc_regime import run_btc_regime_study
 from .label_study import run_triple_barrier_cost_study
 from .tree_benchmark import run_tree_model_benchmark
+from .candle_ablation import run_candle_structure_ablation
 
 
 def main():
@@ -68,6 +69,12 @@ def main():
     )
     tree_benchmark.add_argument("--data", default="data/gramusdt_15m.csv")
     tree_benchmark.add_argument("--output", default="artifacts/tree-model-benchmark")
+    candle_ablation = sub.add_parser(
+        "candle-structure-ablation",
+        help="Compare base GRAM features with causal candle anatomy and volume features",
+    )
+    candle_ablation.add_argument("--data", default="data/gramusdt_15m.csv")
+    candle_ablation.add_argument("--output", default="artifacts/candle-structure-ablation")
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -130,6 +137,12 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "tree-model-benchmark":
         result = run_tree_model_benchmark(
+            data_path=args.data,
+            output_dir=args.output,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "candle-structure-ablation":
+        result = run_candle_structure_ablation(
             data_path=args.data,
             output_dir=args.output,
         )
