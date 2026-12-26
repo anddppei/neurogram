@@ -73,6 +73,17 @@ def test_cost_aware_study_is_chronological_paper_only_and_excludes_holdout(tmp_p
         for fold in result["results"][target]["folds"]:
             assert "fixed_threshold" in fold
             assert "cost_aware" in fold
+            stress = fold["cost_sensitivity"]
+            assert set(stress) == {"1.0x", "1.5x", "2.0x"}
+            costs = [stress[key]["round_trip_cost_fraction"] for key in ("1.0x", "1.5x", "2.0x")]
+            assert costs == sorted(costs)
+            assert len({stress[key]["fixed_threshold"]["trades"] for key in stress}) == 1
+        summary_stress = result["results"][target]["cost_sensitivity"]
+        assert set(summary_stress) == {"1.0x", "1.5x", "2.0x"}
+        assert summary_stress["2.0x"]["round_trip_cost_fraction"] == pytest.approx(
+            2 * result["protocol"]["round_trip_cost_fraction"]
+        )
+    assert result["protocol"]["cost_stress_multipliers"] == [1.0, 1.5, 2.0]
     assert (tmp_path / "study" / "triple_barrier_cost_study.json").is_file()
     assert (tmp_path / "study" / "study_manifest.json").is_file()
 

@@ -22,6 +22,7 @@ HORIZON_BARS = 4
 ATR_MULTIPLIER = 1.25
 PROBABILITY_THRESHOLD = 0.60
 UNCERTAINTY_MARGIN_FRACTION = 0.25
+COST_STRESS_MULTIPLIERS = (1.0, 1.5, 2.0)
 
 
 def _sha256(path: Path) -> str:
@@ -124,6 +125,7 @@ def _paper_metrics(
     threshold: float,
     cost_aware: bool,
     realized_gross_returns: np.ndarray,
+    round_trip_cost_fraction: float = ROUND_TRIP_COST,
 ) -> dict:
     trades = []
     next_entry = 0
@@ -140,7 +142,7 @@ def _paper_metrics(
         if cost_aware:
             expected_edge = (
                 (directional_probability - opposite_probability) * reward_scale
-                - ROUND_TRIP_COST
+                - round_trip_cost_fraction
                 - margin
             )
             take_trade = expected_edge > 0
@@ -149,7 +151,7 @@ def _paper_metrics(
         if not take_trade:
             continue
         gross = direction * float(realized_gross_returns[idx])
-        net = gross - ROUND_TRIP_COST
+        net = gross - round_trip_cost_fraction
         trades.append(float(net))
         next_entry = idx + HORIZON_BARS
     if not trades:
@@ -215,17 +217,30 @@ def _fit_fold(
         raise ValueError("training fold has no valid positive reward scale")
     predicted = np.asarray((-1, 0, 1))[probabilities.argmax(axis=1)]
     accuracy = float((predicted == y[validation_idx]).mean())
+    cost_sensitivity = {}
+    for multiplier in COST_STRESS_MULTIPLIERS:
+        cost = ROUND_TRIP_COST * multiplier
+        key = f"{multiplier:.1f}x"
+        cost_sensitivity[key] = {
+            "round_trip_cost_fraction": cost,
+            "fixed_threshold": _paper_metrics(
+                validation_idx, probabilities, reward_scale, threshold, False,
+                train_reward, cost,
+            ),
+            "cost_aware": _paper_metrics(
+                validation_idx, probabilities, reward_scale, threshold, True,
+                train_reward, cost,
+            ),
+        }
+    baseline_cost = cost_sensitivity["1.0x"]
     return {
         "classification_accuracy": accuracy,
         "class_distribution": {
             str(label): float(np.mean(y[validation_idx] == label)) for label in (-1, 0, 1)
         },
-        "fixed_threshold": _paper_metrics(
-            validation_idx, probabilities, reward_scale, threshold, False, train_reward
-        ),
-        "cost_aware": _paper_metrics(
-            validation_idx, probabilities, reward_scale, threshold, True, train_reward
-        ),
+        "fixed_threshold": baseline_cost["fixed_threshold"],
+        "cost_aware": baseline_cost["cost_aware"],
+        "cost_sensitivity": cost_sensitivity,
         "training_reward_scale": reward_scale,
         "training_rows": int(len(train_idx)),
         "validation_rows": int(len(validation_idx)),
@@ -310,6 +325,24 @@ def run_triple_barrier_cost_study(
             "positive_cost_aware_folds": int(sum(
                 item["cost_aware"]["net_return"] > 0 for item in fold_results
             )),
+            "cost_sensitivity": {
+                f"{multiplier:.1f}x": {
+                    "round_trip_cost_fraction": ROUND_TRIP_COST * multiplier,
+                    "median_fixed_threshold_net_return": float(np.median([
+                        item["cost_sensitivity"][f"{multiplier:.1f}x"]["fixed_threshold"]["net_return"]
+                        for item in fold_results
+                    ])),
+                    "median_cost_aware_net_return": float(np.median([
+                        item["cost_sensitivity"][f"{multiplier:.1f}x"]["cost_aware"]["net_return"]
+                        for item in fold_results
+                    ])),
+                    "positive_cost_aware_folds": int(sum(
+                        item["cost_sensitivity"][f"{multiplier:.1f}x"]["cost_aware"]["net_return"] > 0
+                        for item in fold_results
+                    )),
+                }
+                for multiplier in COST_STRESS_MULTIPLIERS
+            },
         }
 
     root = Path(output_dir)
@@ -339,6 +372,12 @@ def run_triple_barrier_cost_study(
                 "same_candle_double_touch": "neutral label (conservative ambiguity handling)",
             },
             "round_trip_cost_fraction": ROUND_TRIP_COST,
+            "cost_stress_multipliers": list(COST_STRESS_MULTIPLIERS),
+            "cost_stress_policy": (
+                "Re-score identical out-of-sample trades and re-apply the fixed cost-aware "
+                "gate at 1.0x, 1.5x, and 2.0x the baseline round-trip cost; no refitting "
+                "or threshold tuning occurs between scenarios."
+            ),
             "probability_threshold": PROBABILITY_THRESHOLD,
             "cost_aware_gate": (
                 "trade only when (P(direction)-P(opposite))*training-fold median absolute "
