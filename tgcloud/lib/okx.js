@@ -395,3 +395,21 @@ export async function fetchOpenInterestHistory({
   }
   return samples;
 }
+
+
+const OPEN_INTEREST_BAR_MS = 15 * 60 * 1000;
+
+/**
+ * OKX may revise the newest 15m open-interest point while its interval is
+ * still forming. Keep only points at least one full interval old, with a
+ * one-minute publication grace period, before treating them as immutable.
+ */
+export function filterClosedOpenInterestSamples(samples, nowMs = Date.now(), graceMs = 60_000) {
+  if (!Array.isArray(samples)) throw new TypeError('open-interest samples must be an array');
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+  if (!Number.isFinite(graceMs) || graceMs < 0) throw new RangeError('graceMs must be a non-negative finite number');
+  const currentBarStart = Math.floor(nowMs / OPEN_INTEREST_BAR_MS) * OPEN_INTEREST_BAR_MS;
+  const closedThrough = currentBarStart - graceMs;
+  return samples.filter((sample) => Number.isSafeInteger(sample?.timestampMs)
+    && sample.timestampMs <= closedThrough);
+}
