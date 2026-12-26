@@ -92,11 +92,18 @@ export async function persistMarkPriceCandles(candles, retrievedAt = new Date())
       .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
       .all();
     const racedById = new Map(raced.map((row) => [row.markPriceCandleId, row]));
+    const missing = [];
     for (const row of rowsToInsert) {
       const prior = racedById.get(row.markPriceCandleId);
-      if (!prior || prior.sourceHash !== row.sourceHash) throw error;
+      if (prior && prior.sourceHash !== row.sourceHash) {
+        throw new Error(`Immutable OKX mark-price candle changed: ${row.markPriceCandleId}`);
+      }
+      if (!prior) missing.push(row);
     }
-    return 0;
+    if (missing.length) {
+      await db.insert(markPriceCandles).values(missing).run();
+    }
+    return missing.length;
   }
 }
 
@@ -144,11 +151,18 @@ export async function persistFundingRates(rates, retrievedAt = new Date()) {
       .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
       .all();
     const racedById = new Map(raced.map((row) => [row.fundingId, row]));
+    const missing = [];
     for (const row of rowsToInsert) {
       const prior = racedById.get(row.fundingId);
-      if (!prior || prior.sourceHash !== row.sourceHash) throw error;
+      if (prior && prior.sourceHash !== row.sourceHash) {
+        throw new Error(`Immutable OKX funding record changed: ${row.fundingId}`);
+      }
+      if (!prior) missing.push(row);
     }
-    return 0;
+    if (missing.length) {
+      await db.insert(fundingRates).values(missing).run();
+    }
+    return missing.length;
   }
 }
 
