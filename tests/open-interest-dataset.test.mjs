@@ -73,7 +73,8 @@ test('does not attach a sample to a candle that closed before retrieval', () => 
   }];
   const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
   assert.equal(result.causallyAvailableRows, 1);
-  assert.match(result.csv ?? '', /never/);
+  assert.equal(result.firstCausallyMatchedOpenTime, candles[1].openTime);
+  assert.equal(result.csv, null);
   assert.equal(result.ready, false);
 });
 
