@@ -135,6 +135,7 @@ export function buildOpenInterestResearchDataset({ candles, openInterestSamples 
     sample.symbol === 'GRAMUSDT'
     && sample.instrument === 'GRAM-USDT-SWAP'
     && sample.interval === '15m').length - latestOi.size;
+  const oiTimes = [...latestOi.keys()].sort((a, b) => a - b);
 
   return {
     symbol: 'GRAMUSDT',
@@ -143,7 +144,11 @@ export function buildOpenInterestResearchDataset({ candles, openInterestSamples 
     ready,
     requiredContiguousRows: MIN_EXPORT_ROWS,
     totalCandleRows: orderedCandles.length,
+    firstCandleOpenTime: orderedCandles[0]?.openTime ?? null,
+    lastCandleOpenTime: orderedCandles[orderedCandles.length - 1]?.openTime ?? null,
     uniqueOpenInterestTimestamps: latestOi.size,
+    firstOpenInterestObservedAt: oiTimes.length ? new Date(oiTimes[0]).toISOString() : null,
+    lastOpenInterestObservedAt: oiTimes.length ? new Date(oiTimes[oiTimes.length - 1]).toISOString() : null,
     openInterestRevisionRows: Math.max(0, revisionRows),
     exactOpenTimeMatches: exactMatchCount,
     closeTimeOffsetMatches,
