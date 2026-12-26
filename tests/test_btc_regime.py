@@ -63,6 +63,7 @@ def test_btc_regime_volatility_threshold_is_strictly_prior_only():
     btc = _candles(times, btc_close)
 
     original = build_btc_regime_signals(gram, btc)
+    assert original.loc[1000, "gram_next_open"] == pytest.approx(gram.loc[1001, "open"])
     changed_btc = btc.copy()
     changed_btc.loc[1000, "close"] *= 1.15
     changed = build_btc_regime_signals(gram, changed_btc)
