@@ -71,6 +71,7 @@ jobs:
           npx tgcloud migrate --safe
           npx tgcloud run tasks/gramResearch '{}'
           npx tgcloud run tasks/gramFundingResearch '{}'
+          npx tgcloud run tasks/gramFundingRateSnapshotResearch '{}'
           npx tgcloud run tasks/gramMarkPriceResearch '{}'
           npx tgcloud run tasks/gramCandleRecovery '{}'
           npx tgcloud run tasks/gramOpenInterestResearch '{}'

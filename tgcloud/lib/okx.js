@@ -1,5 +1,6 @@
 const OKX_CANDLES_URL = 'https://www.okx.com/api/v5/market/candles';
 const OKX_FUNDING_HISTORY_URL = 'https://www.okx.com/api/v5/public/funding-rate-history';
+const OKX_FUNDING_RATE_URL = 'https://www.okx.com/api/v5/public/funding-rate';
 const OKX_MARK_PRICE_CANDLES_URL = 'https://www.okx.com/api/v5/market/mark-price-candles';
 const SYMBOL = 'GRAMUSDT';
 const INSTRUMENT = 'GRAM-USDT-SWAP';
@@ -440,4 +441,75 @@ export function resolveOpenInterestStorageId(sample, existingRows, retrievedAt =
     throw new Error('Immutable OKX open-interest sample changed outside revision window: ' + sample.openInterestId);
   }
   return revisionId;
+}
+
+
+
+/**
+ * Fetch one timestamped snapshot of the current GRAMUSDT funding estimate.
+ * fundingRate is an estimate, never a realized settlement; keep both fields
+ * separate and preserve the exchange timestamp for causal research joins.
+ */
+export async function fetchCurrentFundingRate({ fetchImpl, nowMs = Date.now() } = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+  const response = await fetchImpl(`${OKX_FUNDING_RATE_URL}?instId=${INSTRUMENT}`);
+  if (!response.ok) throw new Error(`OKX current funding rate HTTP error: ${response.status}`);
+  const payload = await response.json();
+  if (payload?.code !== '0' || !Array.isArray(payload.data) || payload.data.length !== 1) {
+    throw new Error(`OKX current funding rate API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+  }
+  const row = payload.data[0];
+  if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
+  const ts = Number(row.ts);
+  const fundingTimeMs = Number(row.fundingTime);
+  const nextFundingTimeMs = Number(row.nextFundingTime);
+  if (![ts, fundingTimeMs, nextFundingTimeMs].every(Number.isSafeInteger)
+      || ts <= 0 || fundingTimeMs <= 0 || nextFundingTimeMs <= fundingTimeMs) {
+    throw new Error('OKX returned invalid current funding timestamps');
+  }
+  if (ts > nowMs + 60_000 || nowMs - ts > 10 * 60 * 1000) {
+    throw new Error('Latest OKX current funding rate snapshot is stale or future-dated');
+  }
+  const fundingRate = Number(row.fundingRate);
+  if (!Number.isFinite(fundingRate)) throw new Error('OKX returned invalid predicted fundingRate');
+  const optionalRate = (value, name) => {
+    if (value === '' || value === null || value === undefined) return null;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) throw new Error(`OKX returned invalid ${name}`);
+    return parsed;
+  };
+  const settFundingRate = optionalRate(row.settFundingRate, 'settFundingRate');
+  const premium = optionalRate(row.premium, 'premium');
+  const minFundingRate = optionalRate(row.minFundingRate, 'minFundingRate');
+  const maxFundingRate = optionalRate(row.maxFundingRate, 'maxFundingRate');
+  if (minFundingRate !== null && maxFundingRate !== null && minFundingRate > maxFundingRate) {
+    throw new Error('OKX returned inconsistent funding rate bounds');
+  }
+  const snapshot = {
+    snapshotId: `${INSTRUMENT}:${ts}:${fundingTimeMs}`,
+    symbol: SYMBOL,
+    instrument: INSTRUMENT,
+    observedAt: new Date(ts).toISOString(),
+    observedAtMs: ts,
+    fundingTime: new Date(fundingTimeMs).toISOString(),
+    fundingTimeMs,
+    nextFundingTime: new Date(nextFundingTimeMs).toISOString(),
+    nextFundingTimeMs,
+    fundingIntervalMs: nextFundingTimeMs - fundingTimeMs,
+    fundingRate,
+    settFundingRate,
+    settState: String(row.settState ?? 'unknown'),
+    premium,
+    minFundingRate,
+    maxFundingRate,
+    method: String(row.method ?? 'unknown'),
+    formulaType: String(row.formulaType ?? 'unknown'),
+    sourceHash: await sha256(row),
+    rawPayload: row,
+  };
+  if (!['processing', 'settled'].includes(snapshot.settState)) {
+    throw new Error('OKX returned an unknown funding settlement state');
+  }
+  return snapshot;
 }
