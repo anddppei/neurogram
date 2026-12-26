@@ -175,7 +175,7 @@
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       $('oi-dataset-status').textContent = `Датасет выгружен: ${result.exportedRows} строк, ${result.startOpenTime} — ${result.endOpenTime}. ${status}`;
     } catch (error) {
       $('oi-dataset-status').textContent = `Не удалось проверить/выгрузить датасет: ${error.message}`;
