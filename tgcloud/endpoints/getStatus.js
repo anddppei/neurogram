@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
-import { fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowForecasts, systemRuns } from '../schema.js';
+import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowForecasts, systemRuns } from '../schema.js';
 import { evaluatePaperHeartbeat } from '../lib/heartbeat.js';
 
 export default async function getStatus() {
@@ -16,6 +16,8 @@ export default async function getStatus() {
     .orderBy(desc(fundingRates.fundingTime)).limit(1).get();
   const latestMarkPrice = await db.select().from(markPriceCandles)
     .orderBy(desc(markPriceCandles.closeTime)).limit(1).get();
+  const latestCandleRecovery = await db.select().from(candleRecoveryState)
+    .orderBy(desc(candleRecoveryState.updatedAt)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
   const fundingRateCount = await db.$count(fundingRates);
   const markPriceCandleCount = await db.$count(markPriceCandles);
@@ -58,6 +60,13 @@ export default async function getStatus() {
       realOrdersEnabled: latestRun.details?.realOrdersEnabled ?? false,
     } : null,
     candleCount,
+    candleRecovery: latestCandleRecovery ? {
+      status: latestCandleRecovery.status,
+      targetOpenTime: latestCandleRecovery.targetOpenTime,
+      cursorOpenTime: latestCandleRecovery.cursorOpenTime,
+      lastPageCount: latestCandleRecovery.lastPageCount,
+      updatedAt: latestCandleRecovery.updatedAt?.toISOString?.() ?? null,
+    } : { status: 'not_needed' },
     marketDataCollections: {
       funding: {
         status: fundingAgeMs !== null && fundingAgeMs >= 0 && fundingAgeMs <= 24 * 60 * 60 * 1000
