@@ -9,6 +9,7 @@ from .training import train_experiment
 from .btc_context import create_btc_context_snapshot
 from .btc_experiment import run_btc_context_comparison
 from .btc_regime import run_btc_regime_study
+from .label_study import run_triple_barrier_cost_study
 
 
 def main():
@@ -54,6 +55,12 @@ def main():
     )
     btc_regime.add_argument("--dataset", default="artifacts/datasets/gram-btc-context")
     btc_regime.add_argument("--output", default="artifacts/btc-regime-study")
+    label_study = sub.add_parser(
+        "triple-barrier-study",
+        help="Compare fixed-horizon and Triple Barrier labels plus a fixed cost-aware paper gate",
+    )
+    label_study.add_argument("--data", default="data/gramusdt_15m.csv")
+    label_study.add_argument("--output", default="artifacts/triple-barrier-cost-study")
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -106,6 +113,12 @@ def main():
     elif args.command == "btc-regime-study":
         result = run_btc_regime_study(
             dataset_dir=args.dataset, output_dir=args.output,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "triple-barrier-study":
+        result = run_triple_barrier_cost_study(
+            data_path=args.data,
+            output_dir=args.output,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "ppo-research":
