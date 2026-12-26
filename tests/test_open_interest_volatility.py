@@ -65,6 +65,10 @@ def test_oi_volatility_study_excludes_retired_tail_and_is_research_only(tmp_path
     assert report["safety"]["forecast_creation_enabled"] is False
     assert report["safety"]["champion_activated"] is False
     assert (tmp_path / "study" / "open_interest_volatility_study.json").is_file()
+    repeated = run_open_interest_volatility_study(
+        str(source), str(tmp_path / "study")
+    )
+    assert repeated["data"]["pre_holdout_sha256"] == report["data"]["pre_holdout_sha256"]
 
 
 def test_study_rejects_non_contiguous_timestamps(tmp_path):
