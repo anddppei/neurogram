@@ -61,6 +61,10 @@ def test_oi_volatility_study_excludes_retired_tail_and_is_research_only(tmp_path
     assert report["protocol"]["retired_holdout_access"] is False
     assert report["protocol"]["directional_prediction"] is False
     assert report["summary"]["fold_count"] == 3
+    assert "supports_incremental_oi_value_without_usd" in report["summary"]
+    assert "supports_incremental_oi_value_with_usd" in report["summary"]
+    assert "price_plus_oi_without_usd" in report["folds"][0]
+    assert "price_plus_oi_with_usd" in report["folds"][0]
     assert report["safety"]["real_orders_enabled"] is False
     assert report["safety"]["forecast_creation_enabled"] is False
     assert report["safety"]["champion_activated"] is False
