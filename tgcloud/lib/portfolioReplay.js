@@ -59,7 +59,6 @@ export function evaluatePortfolioReplay({
   }
   const fundingStartMs = orderedFunding[0]?.fundingTimeMs ?? null;
   const fundingEndMs = orderedFunding[orderedFunding.length - 1]?.fundingTimeMs ?? null;
-  const fundingGapLimitMs = 8 * 60 * 60 * 1000;
 
   const byModel = new Map();
   for (const observation of observations) {
@@ -103,7 +102,8 @@ export function evaluatePortfolioReplay({
     const tradeResults = [];
     let realizedPnl = 0;
     let fundingPnlKnown = 0;
-    let fundingCoverageComplete = orderedFunding.length > 0;
+    let fundingEventsMapped = orderedFunding.length > 0;
+    let fundingWindowBracketsTrades = orderedFunding.length > 0;
     let peakEquity = capital;
     let maxDrawdown = 0;
     let maxConcurrentObserved = 0;
@@ -153,22 +153,18 @@ export function evaluatePortfolioReplay({
           const positionValueAtSettlement = position.notional * (fundingCandle.close / position.entryPrice);
           tradeFundingPnl -= position.direction * positionValueAtSettlement * rate.realizedRate;
         }
-        const fundingGapOverlapsTrade = orderedFunding.some((rate, index) => index > 0
-          && rate.fundingTimeMs - orderedFunding[index - 1].fundingTimeMs > fundingGapLimitMs
-          && orderedFunding[index - 1].fundingTimeMs < exitMs
-          && rate.fundingTimeMs > entryMs);
-        const tradeCovered = fundingStartMs !== null
+        const tradeBracketed = fundingStartMs !== null
           && entryMs >= fundingStartMs
-          && exitMs <= fundingEndMs
-          && !fundingMarkMissing
-          && !fundingGapOverlapsTrade;
-        if (!tradeCovered) fundingCoverageComplete = false;
+          && exitMs <= fundingEndMs;
+        if (!tradeBracketed) fundingWindowBracketsTrades = false;
+        if (fundingMarkMissing) fundingEventsMapped = false;
         fundingPnlKnown += tradeFundingPnl;
         realizedPnl += netPnlBeforeFunding;
         tradeResults.push({
           netPnl: netPnlBeforeFunding,
           fundingPnlEstimate: tradeFundingPnl,
-          fundingCoverageComplete: tradeCovered,
+          fundingWindowBracketed: tradeBracketed,
+          allObservedFundingEventsMapped: !fundingMarkMissing,
         });
       }
       for (let i = active.length - 1; i >= 0; i--) {
@@ -187,7 +183,10 @@ export function evaluatePortfolioReplay({
       maxDrawdown = Math.max(maxDrawdown, drawdown);
     }
 
-    if (!tradeResults.length) fundingCoverageComplete = false;
+    if (!tradeResults.length) {
+      fundingWindowBracketsTrades = false;
+      fundingEventsMapped = false;
+    }
     const wins = tradeResults.filter((trade) => trade.netPnl > 0);
     const gains = wins.reduce((sum, trade) => sum + trade.netPnl, 0);
     const losses = -tradeResults.filter((trade) => trade.netPnl < 0).reduce((sum, trade) => sum + trade.netPnl, 0);
@@ -207,14 +206,17 @@ export function evaluatePortfolioReplay({
       finalEquity,
       maxDrawdown,
       maxConcurrentPositionsObserved: maxConcurrentObserved,
-      fundingCoverageComplete,
+      fundingWindowBracketsTrades,
+      allObservedFundingEventsMapped: fundingEventsMapped,
+      fundingCoverageVerified: false,
       fundingRecordsAvailable: orderedFunding.length,
-      fundingPnlEstimate: fundingPnlKnown,
-      fundingAdjustedNetPnlEstimate: fundingCoverageComplete ? realizedPnl + fundingPnlKnown : null,
+      observedFundingPnlEstimate: fundingPnlKnown,
+      fundingAdjustedNetPnlEstimate: null,
     });
   }
 
-  const fundingCoverageComplete = models.length > 0 && models.every((model) => model.fundingCoverageComplete);
+  const fundingWindowBracketsTrades = models.length > 0 && models.every((model) => model.fundingWindowBracketsTrades);
+  const allObservedFundingEventsMapped = models.length > 0 && models.every((model) => model.allObservedFundingEventsMapped);
   return {
     symbol: SYMBOL,
     instrument: INSTRUMENT,
@@ -229,16 +231,18 @@ export function evaluatePortfolioReplay({
     feeRatePerSide: fee,
     slippageRatePerSide: slippage,
     fundingIncluded: false,
-    fundingAdjustedEstimateAvailable: fundingCoverageComplete,
-    fundingCoverageComplete,
-    fundingCoverageStatus: fundingCoverageComplete ? 'complete_for_settled_trades' : orderedFunding.length ? 'partial_or_unavailable' : 'unavailable',
+    fundingAdjustedEstimateAvailable: false,
+    fundingCoverageVerified: false,
+    fundingWindowBracketsTrades,
+    allObservedFundingEventsMapped,
+    fundingCoverageStatus: orderedFunding.length ? 'observed_events_only_interval_cadence_unverified' : 'unavailable',
     fundingRecordsAvailable: orderedFunding.length,
     fundingCoverageStart: orderedFunding[0]?.fundingTime ?? null,
     fundingCoverageEnd: orderedFunding[orderedFunding.length - 1]?.fundingTime ?? null,
     fundingRateField: 'realizedRate_only',
     fundingPricePolicy: '15m_candle_close_proxy_at_exact_funding_timestamp_not_exchange_mark_price',
     fundingSettlementRule: 'fundingTime strictly after entry and at or before exit',
-    fundingNote: 'Funding PnL is an estimate using OKX realized rates and a 15m close proxy. Funding-adjusted net PnL is withheld unless stored funding timestamps bracket every settled trade and every funding event has an exact matching candle.',
+    fundingNote: 'Observed funding cash-flow estimates use OKX realized rates and a 15m close proxy. The history endpoint does not expose a guaranteed expected settlement cadence for each historical interval; therefore complete funding coverage cannot be proven from timestamps alone and funding-adjusted net PnL is always withheld pending cadence verification and exchange mark-price data.',
     leverage: 1,
     reinvestment: false,
     historicalHoldoutAccessed: false,
