@@ -155,7 +155,7 @@ export async function fetchFundingRateHistory({
       });
     }
 
-    if (oldestOnPage <= cutoffMs || payload.data.length < limit || oldestOnPage === after) break;
+    if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
     after = String(oldestOnPage);
   }
 
