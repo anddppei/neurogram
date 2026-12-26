@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, eq, gte, lte } from 'sdk/db';
-import { inferenceObservations, marketCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { fundingRates, inferenceObservations, marketCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
@@ -42,6 +42,44 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
       const raced = await db.select().from(marketCandles)
         .where(eq(marketCandles.candleId, candle.candleId)).get();
       if (!raced || raced.sourceHash !== candle.sourceHash) throw error;
+    }
+  }
+  return inserted;
+}
+
+export async function persistFundingRates(rates, retrievedAt = new Date()) {
+  if (!Array.isArray(rates) || rates.length === 0) return 0;
+  let inserted = 0;
+  for (const rate of rates) {
+    const existing = await db.select().from(fundingRates)
+      .where(eq(fundingRates.fundingId, rate.fundingId)).get();
+    if (existing) {
+      if (existing.sourceHash !== rate.sourceHash
+          || existing.realizedRate !== rate.realizedRate
+          || existing.fundingTime !== rate.fundingTime) {
+        throw new Error(`Immutable OKX funding record changed: ${rate.fundingId}`);
+      }
+      continue;
+    }
+    try {
+      await db.insert(fundingRates).values({
+        fundingId: rate.fundingId,
+        symbol: rate.symbol,
+        instrument: rate.instrument,
+        fundingTime: rate.fundingTime,
+        realizedRate: rate.realizedRate,
+        fundingRate: rate.fundingRate,
+        method: rate.method,
+        formulaType: rate.formulaType,
+        sourceHash: rate.sourceHash,
+        rawPayload: rate.rawPayload,
+        retrievedAt,
+      }).run();
+      inserted += 1;
+    } catch (error) {
+      const raced = await db.select().from(fundingRates)
+        .where(eq(fundingRates.fundingId, rate.fundingId)).get();
+      if (!raced || raced.sourceHash !== rate.sourceHash) throw error;
     }
   }
   return inserted;
