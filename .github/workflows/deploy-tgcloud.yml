@@ -70,6 +70,8 @@ jobs:
           npx tgcloud push
           npx tgcloud migrate --safe
           npx tgcloud run tasks/gramResearch '{}'
+          npx tgcloud run tasks/gramFundingResearch '{}'
+          npx tgcloud run tasks/gramMarkPriceResearch '{}'
           npx tgcloud tasks
       - name: Skip until the repository secret is configured
         if: ${{ env.TGCLOUD_TOKEN == '' }}
