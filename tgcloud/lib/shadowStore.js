@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, asc, eq, gte, lte } from 'sdk/db';
-import { fundingRates, inferenceObservations, marketCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
+import { fundingRates, inferenceObservations, marketCandles, markPriceCandles, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
@@ -41,6 +41,51 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
     } catch (error) {
       const raced = await db.select().from(marketCandles)
         .where(eq(marketCandles.candleId, candle.candleId)).get();
+      if (!raced || raced.sourceHash !== candle.sourceHash) throw error;
+    }
+  }
+  return inserted;
+}
+
+
+export async function persistMarkPriceCandles(candles, retrievedAt = new Date()) {
+  if (!Array.isArray(candles) || candles.length === 0) return 0;
+  const first = candles[0].openTime;
+  const last = candles[candles.length - 1].openTime;
+  const existing = await db.select().from(markPriceCandles)
+    .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
+    .all();
+  const byId = new Map(existing.map((row) => [row.markPriceCandleId, row]));
+  let inserted = 0;
+
+  for (const candle of candles) {
+    const prior = byId.get(candle.markPriceCandleId);
+    if (prior) {
+      if (prior.sourceHash !== candle.sourceHash) {
+        throw new Error(`Immutable OKX mark-price candle changed: ${candle.markPriceCandleId}`);
+      }
+      continue;
+    }
+    try {
+      await db.insert(markPriceCandles).values({
+        markPriceCandleId: candle.markPriceCandleId,
+        symbol: candle.symbol,
+        instrument: candle.instrument,
+        interval: candle.interval,
+        openTime: candle.openTime,
+        closeTime: candle.closeTime,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        sourceHash: candle.sourceHash,
+        rawPayload: candle.rawPayload,
+        retrievedAt,
+      }).run();
+      inserted += 1;
+    } catch (error) {
+      const raced = await db.select().from(markPriceCandles)
+        .where(eq(markPriceCandles.markPriceCandleId, candle.markPriceCandleId)).get();
       if (!raced || raced.sourceHash !== candle.sourceHash) throw error;
     }
   }
