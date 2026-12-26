@@ -7,6 +7,7 @@ from .data import download_klines
 from .research import create_dataset_snapshot, run_research
 from .training import train_experiment
 from .btc_context import create_btc_context_snapshot
+from .btc_experiment import run_btc_context_comparison
 
 
 def main():
@@ -39,6 +40,13 @@ def main():
     )
     btc_context.add_argument("--days", type=int, default=190)
     btc_context.add_argument("--output", default="artifacts/datasets/gram-btc-context")
+    btc_compare = sub.add_parser(
+        "btc-context-compare",
+        help="Compare frozen GRAM-only and GRAM+BTC GRU-16 candidates using pre-holdout data only",
+    )
+    btc_compare.add_argument("--dataset", default="artifacts/datasets/gram-btc-context")
+    btc_compare.add_argument("--output", default="artifacts/btc-context-comparison")
+    btc_compare.add_argument("--seed", type=int, default=42)
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -82,6 +90,11 @@ def main():
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     elif args.command == "btc-context-data":
         result = create_btc_context_snapshot(days=args.days, output_dir=args.output)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "btc-context-compare":
+        result = run_btc_context_comparison(
+            dataset_dir=args.dataset, output_dir=args.output, seed=args.seed,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "ppo-research":
         from .rl_research import train_ppo_research
