@@ -92,6 +92,18 @@ test('detects close-time offset instead of silently shifting OI timestamps', () 
   assert.equal(result.csv, null);
 });
 
+test('withholds export when open-time and close-time timestamp interpretations are tied', () => {
+  const candles = makeCandles(11);
+  const oi = makeOi(candles.slice(1));
+  const result = buildOpenInterestResearchDataset({ candles, openInterestSamples: oi });
+
+  assert.equal(result.exactOpenTimeMatches, 10);
+  assert.equal(result.closeTimeOffsetMatches, 10);
+  assert.equal(result.alignment, 'ambiguous_timestamp_alignment');
+  assert.equal(result.ready, false);
+  assert.equal(result.csv, null);
+});
+
 test('rejects invalid inputs and does not export another instrument or interval', () => {
   assert.throws(
     () => buildOpenInterestResearchDataset({ candles: null, openInterestSamples: [] }),
