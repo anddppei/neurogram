@@ -223,7 +223,7 @@ def _feature_variant_columns(feature_names: list[str]) -> dict[str, list[str]]:
 
 
 def _run_feature_variant_comparison(
-    features: pd.DataFrame, y: np.ndarray, closes: np.ndarray,
+    features: pd.DataFrame, y: np.ndarray, opens: np.ndarray, closes: np.ndarray,
     train_end: int, seq_len: int, horizon: int, cfg: dict,
     fee: float, slippage: float,
 ) -> dict:
@@ -237,7 +237,7 @@ def _run_feature_variant_comparison(
             continue
         matrix = features.loc[:, columns].to_numpy(dtype=np.float32)
         result = _run_walk_forward_research(
-            matrix, y, closes, train_end, seq_len, horizon, cfg,
+            matrix, y, opens, closes, train_end, seq_len, horizon, cfg,
             fee, slippage, columns,
         )
         result["feature_count"] = len(columns)
@@ -262,7 +262,7 @@ def _run_feature_variant_comparison(
 
 
 def _run_model_complexity_comparison(
-    features: pd.DataFrame, y: np.ndarray, closes: np.ndarray,
+    features: pd.DataFrame, y: np.ndarray, opens: np.ndarray, closes: np.ndarray,
     train_end: int, seq_len: int, horizon: int, cfg: dict,
     fee: float, slippage: float,
 ) -> dict:
@@ -287,7 +287,7 @@ def _run_model_complexity_comparison(
         variant_cfg["training"]["logistic_c"] = 0.1
         matrix = base_features.to_numpy(dtype=np.float32)
         result = _run_walk_forward_research(
-            matrix, y, closes, train_end, seq_len, horizon, variant_cfg,
+            matrix, y, opens, closes, train_end, seq_len, horizon, variant_cfg,
             fee, slippage, base_columns,
         )
         result["feature_count"] = len(base_columns)
@@ -308,7 +308,7 @@ def _run_model_complexity_comparison(
     }
 
 
-def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndarray,
+def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarray, closes: np.ndarray,
                                train_end: int, seq_len: int, horizon: int,
                                cfg: dict, fee: float, slippage: float,
                                feature_names: list[str]) -> dict:
@@ -398,7 +398,7 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         baseline_inference_prob = _correct_class_weighted_probabilities(
             baseline.predict_proba(x_scaled[inference_indices, :])[:, 1], weights
         )
-        fold_frame = pd.DataFrame({"close": closes})
+        fold_frame = pd.DataFrame({"open": opens, "close": closes})
         results.append({
             "fold": int(fold["fold"]), "train_targets": int(len(train_targets)),
             "validation_targets": int(len(validation_targets)),
@@ -729,6 +729,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     frame = frame.iloc[first_valid:].reset_index(drop=True)
     x_raw = features.to_numpy(dtype=np.float32)
     y = labels.to_numpy(dtype=np.float32)
+    opens = frame["open"].to_numpy(dtype=float)
     closes = frame["close"].to_numpy(dtype=float)
     times = frame["open_time"].astype(str).to_numpy()
 
@@ -744,12 +745,12 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     val_targets = eligible[(eligible >= train_end) & (eligible < val_end - horizon)]
     test_targets = eligible[(eligible >= val_end) & (eligible < n - horizon)]
     feature_variant_comparison = _run_feature_variant_comparison(
-        features, y, closes, train_end, seq_len, horizon, cfg,
+        features, y, opens, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
         float(cfg["evaluation"]["slippage_rate_per_side"]),
     )
     model_complexity_comparison = _run_model_complexity_comparison(
-        features, y, closes, train_end, seq_len, horizon, cfg,
+        features, y, opens, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
         float(cfg["evaluation"]["slippage_rate_per_side"]),
     )
@@ -853,7 +854,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
 
     fee = float(cfg["evaluation"]["fee_rate_per_side"])
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
-    close_frame = pd.DataFrame({"close": closes})
+    close_frame = pd.DataFrame({"open": opens, "close": closes})
     threshold_selection = _select_validation_threshold(
         close_frame, val_inference_indices, val_prob, fee, slippage, horizon)
     # This threshold belongs only to the reference GRU trained on the complete
