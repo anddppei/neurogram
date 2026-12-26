@@ -1,11 +1,9 @@
 import { fetch } from 'sdk';
 import { candidate, candidateSha256 } from '../lib/candidateModel.js';
 import { inferCompactCandidate } from '../lib/candidate.js';
-import { fetchClosedCandles, fetchClosedMarkPriceCandles, fetchFundingRateHistory } from '../lib/okx.js';
+import { fetchClosedCandles } from '../lib/okx.js';
 import {
   persistClosedCandles,
-  persistFundingRates,
-  persistMarkPriceCandles,
   persistInferenceObservation,
   recordSystemRun,
   settleDueForecasts,
@@ -41,37 +39,6 @@ export default async function gramResearchTask() {
       observationThreshold: inference.observationThreshold,
       createdAt: new Date(),
     });
-
-    let markPriceCandlesFetched = 0;
-    let markPriceCandlesInserted = 0;
-    let markPriceHistoryError = null;
-    try {
-      const markCandles = await fetchClosedMarkPriceCandles({ fetchImpl: fetch, nowMs: Date.now(), limit: 100 });
-      markPriceCandlesFetched = markCandles.length;
-      markPriceCandlesInserted = await persistMarkPriceCandles(markCandles, new Date());
-    } catch (error) {
-      markPriceHistoryError = String(error?.message ?? error);
-    }
-
-    let fundingRatesFetched = 0;
-    let fundingRatesInserted = 0;
-    let fundingPagesFetched = 0;
-    let fundingHistoryWindowLimited = null;
-    let fundingHistoryError = null;
-    let fundingCoverageStart = null;
-    let fundingCoverageEnd = null;
-    try {
-      const rates = await fetchFundingRateHistory({ fetchImpl: fetch, limit: 400, maxPages: 10 });
-      fundingRatesFetched = rates.length;
-      fundingPagesFetched = rates.pagesFetched;
-      fundingHistoryWindowLimited = rates.historyWindowLimited;
-      fundingCoverageStart = rates[0]?.fundingTime ?? null;
-      fundingCoverageEnd = rates[rates.length - 1]?.fundingTime ?? null;
-      fundingRatesInserted = await persistFundingRates(rates, new Date());
-    } catch (error) {
-      fundingHistoryError = String(error?.message ?? error);
-    }
-
     const settlement = await settleDueForecasts(candles, new Date());
     const finishedAt = new Date();
     const details = {
@@ -89,18 +56,6 @@ export default async function gramResearchTask() {
       probabilityUp: inference.probabilityUp,
       observationThreshold: inference.observationThreshold,
       thresholdIsValidated: false,
-      markPriceCollection: 'public_confirmed_15m_mark_price_candles',
-      markPriceCandlesFetched,
-      markPriceCandlesInserted,
-      markPriceHistoryError,
-      fundingCollection: 'public_realized_settlements',
-      fundingRatesFetched,
-      fundingRatesInserted,
-      fundingPagesFetched,
-      fundingHistoryWindowLimited,
-      fundingCoverageStart,
-      fundingCoverageEnd,
-      fundingHistoryError,
       forecastCreation: 'disabled',
       realOrdersEnabled: false,
       settlementsDue: settlement.due,
