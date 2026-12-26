@@ -3,7 +3,7 @@ import { and, asc, desc, eq } from 'sdk/db';
 import { marketCandles, openInterestSamples } from '../schema.js';
 import { buildOpenInterestResearchDataset } from '../lib/openInterestDataset.js';
 
-export default async function getOpenInterestResearchDataset() {
+export default async function getOpenInterestResearchDataset({ includeCsv = false } = {}) {
   const [candles, openInterestSamplesRows] = await Promise.all([
     db.select().from(marketCandles)
       .where(and(
@@ -22,8 +22,9 @@ export default async function getOpenInterestResearchDataset() {
       .all(),
   ]);
 
-  return buildOpenInterestResearchDataset({
+  const result = buildOpenInterestResearchDataset({
     candles,
     openInterestSamples: openInterestSamplesRows,
   });
+  return { ...result, csv: includeCsv === true ? result.csv : null };
 }
