@@ -32,6 +32,12 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _frame_sha256(frame: pd.DataFrame) -> str:
+    """Hash only the in-scope pre-holdout frame, never the excluded tail."""
+    payload = frame.to_csv(index=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 def build_triple_barrier_labels(
     candles: pd.DataFrame,
     atr_pct: pd.Series,
@@ -236,15 +242,15 @@ def run_triple_barrier_cost_study(
         raise ValueError(f"candle CSV missing columns: {sorted(required - set(frame.columns))}")
     if len(frame) < 3000:
         raise ValueError("study requires at least 3,000 GRAMUSDT 15m candles")
-    if not frame["open_time"].is_monotonic_increasing or frame["open_time"].duplicated().any():
-        raise ValueError("candles must be strictly chronological without duplicates")
-    delta = pd.to_datetime(frame["open_time"], utc=True).diff().dropna()
-    if not (delta == pd.Timedelta(minutes=15)).all():
-        raise ValueError("GRAMUSDT candles must be contiguous 15m bars")
-
     total_rows = len(frame)
     pre_holdout_end = int(total_rows * 0.70)
+    # From this point onward, inspect only the permitted first 70% of rows.
     frame = frame.iloc[:pre_holdout_end].reset_index(drop=True)
+    if not frame["open_time"].is_monotonic_increasing or frame["open_time"].duplicated().any():
+        raise ValueError("pre-holdout candles must be strictly chronological without duplicates")
+    delta = pd.to_datetime(frame["open_time"], utc=True).diff().dropna()
+    if not (delta == pd.Timedelta(minutes=15)).all():
+        raise ValueError("pre-holdout GRAMUSDT candles must be contiguous 15m bars")
     features = build_features(frame).copy()
     volume = pd.to_numeric(frame["volume"], errors="coerce")
     if not np.isfinite(volume.to_numpy(dtype=float)).all() or (volume < 0).any():
@@ -346,7 +352,7 @@ def run_triple_barrier_cost_study(
     report_path = root / "triple_barrier_cost_study.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     manifest = {
-        "symbol": "GRAMUSDT", "interval": "15m", "source_file_sha256": _sha256(path),
+        "symbol": "GRAMUSDT", "interval": "15m", "pre_holdout_data_sha256": _frame_sha256(frame),
         "source_rows": total_rows, "pre_holdout_rows": pre_holdout_end,
         "report_sha256": _sha256(report_path), "holdout_accessed": False,
         "paper_only": True, "real_orders_enabled": False, "champion_activated": False,
