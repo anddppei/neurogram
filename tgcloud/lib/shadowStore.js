@@ -386,7 +386,6 @@ export async function persistOpenInterestSamples(samples, retrievedAt = new Date
   const existing = await db.select().from(openInterestSamples)
     .where(and(gte(openInterestSamples.observedAt, first), lte(openInterestSamples.observedAt, last)))
     .all();
-  const byId = new Map(existing.map((row) => [row.openInterestId, row]));
   const rowsToInsert = [];
 
   for (const sample of ordered) {
