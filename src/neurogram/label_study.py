@@ -115,6 +115,7 @@ def _paper_metrics(
     reward_scale: float,
     threshold: float,
     cost_aware: bool,
+    realized_gross_returns: np.ndarray,
 ) -> dict:
     close = frame["close"].to_numpy(dtype=float)
     open_ = frame["open"].to_numpy(dtype=float)
@@ -140,8 +141,7 @@ def _paper_metrics(
         if not take_trade:
             continue
         entry = open_[idx + 1]
-        exit_price = close[idx + HORIZON_BARS]
-        gross = direction * (exit_price / entry - 1.0)
+        gross = direction * float(realized_gross_returns[idx])
         net = gross - ROUND_TRIP_COST
         trades.append(float(net))
         next_entry = idx + HORIZON_BARS
@@ -212,10 +212,10 @@ def _fit_fold(
             str(label): float(np.mean(y[validation_idx] == label)) for label in (-1, 0, 1)
         },
         "fixed_threshold": _paper_metrics(
-            frame, validation_idx, probabilities, reward_scale, threshold, False
+            frame, validation_idx, probabilities, reward_scale, threshold, False, reward
         ),
         "cost_aware": _paper_metrics(
-            frame, validation_idx, probabilities, reward_scale, threshold, True
+            frame, validation_idx, probabilities, reward_scale, threshold, True, reward
         ),
         "training_reward_scale": reward_scale,
         "training_rows": int(len(train_idx)),
