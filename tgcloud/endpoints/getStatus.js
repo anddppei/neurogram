@@ -19,7 +19,7 @@ export default async function getStatus() {
   const latestCandleRecovery = await db.select().from(candleRecoveryState)
     .orderBy(desc(candleRecoveryState.updatedAt)).limit(1).get();
   const latestOpenInterest = await db.select().from(openInterestSamples)
-    .orderBy(desc(openInterestSamples.observedAt)).limit(1).get();
+    .orderBy(desc(openInterestSamples.observedAt), desc(openInterestSamples.retrievedAt)).limit(1).get();
   const latestOpenInterestRecovery = await db.select().from(openInterestRecoveryState)
     .orderBy(desc(openInterestRecoveryState.updatedAt)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
