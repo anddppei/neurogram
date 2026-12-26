@@ -4,7 +4,7 @@
   tg?.expand();
   const $ = (id) => document.getElementById(id);
 
-  function callEndpoint(name) {
+  function callEndpoint(name, args = {}) {
     return new Promise((resolve, reject) => {
       if (typeof tg?.Serverless?.call !== 'function') {
         const error = new Error('Для загрузки данных откройте Mini App через Telegram. Прямая ссылка показывает только оболочку приложения.');
@@ -12,7 +12,7 @@
         reject(error);
         return;
       }
-      tg.Serverless.call(name, {}, (error, result) => {
+      tg.Serverless.call(name, args, (error, result) => {
         if (error) {
           const failure = new Error(error.message || 'Ошибка TGCloud endpoint');
           failure.code = error.code || error.status || null;
@@ -28,6 +28,7 @@
     $('last-candle').textContent = '—';
     $('observation-age').textContent = '—';
     $('cycle-write').textContent = 'Данные защищены';
+    $('export-oi').disabled = true;
     $('signal').textContent = 'Отключены · режим наблюдения';
     $('health').textContent = 'Нет Telegram initData';
     $('collection').textContent = 'Доступно в Telegram';
@@ -156,7 +157,7 @@
     button.textContent = 'Проверяем выравнивание OI…';
     $('oi-dataset-status').textContent = 'Проверяем целостность истории GRAMUSDT 15m…';
     try {
-      const result = await callEndpoint('getOpenInterestResearchDataset');
+      const result = await callEndpoint('getOpenInterestResearchDataset', { includeCsv: true });
       const status = [
         `Совпадений по времени открытия: ${result.exactOpenTimeMatches ?? 0}`,
         `Максимальный непрерывный участок: ${result.longestContiguousRows ?? 0} / ${result.requiredContiguousRows ?? 3000}`,
