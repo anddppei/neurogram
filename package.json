@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check:tgcloud": "node --check tgcloud/schema.js && node --check tgcloud/lib/okx.js && node --check tgcloud/lib/gru.js && node --check tgcloud/lib/features.js && node --check tgcloud/lib/candidate.js && node --check tgcloud/lib/shadowStore.js && node --check tgcloud/lib/paperForward.js && node --check tgcloud/lib/portfolioReplay.js && node --check tgcloud/lib/heartbeat.js && node --check tgcloud/endpoints/getPaperForwardMetrics.js && node --check tgcloud/tasks/gramResearch.js && node --check tgcloud/endpoints/getStatus.js && node --check tgcloud/endpoints/getShadowMetrics.js && node --check tgcloud/handlers/message.js",
-    "test:tgcloud": "node --test tests/tgcloud.test.mjs tests/feature-boundaries.test.mjs tests/paper-forward.test.mjs tests/portfolio-replay.test.mjs tests/miniapp-refresh.test.mjs"
+    "test:tgcloud": "node --test tests/tgcloud.test.mjs tests/feature-boundaries.test.mjs tests/paper-forward.test.mjs tests/portfolio-replay.test.mjs tests/funding-rates.test.mjs tests/miniapp-refresh.test.mjs"
   },
   "devDependencies": {
     "@tgcloud/cli": "^0.3.0"
