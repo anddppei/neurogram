@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
-import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestSamples, shadowForecasts, systemRuns } from '../schema.js';
+import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestRecoveryState, openInterestSamples, shadowForecasts, systemRuns } from '../schema.js';
 import { evaluatePaperHeartbeat } from '../lib/heartbeat.js';
 
 export default async function getStatus() {
@@ -20,6 +20,8 @@ export default async function getStatus() {
     .orderBy(desc(candleRecoveryState.updatedAt)).limit(1).get();
   const latestOpenInterest = await db.select().from(openInterestSamples)
     .orderBy(desc(openInterestSamples.observedAt)).limit(1).get();
+  const latestOpenInterestRecovery = await db.select().from(openInterestRecoveryState)
+    .orderBy(desc(openInterestRecoveryState.updatedAt)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
   const fundingRateCount = await db.$count(fundingRates);
   const markPriceCandleCount = await db.$count(markPriceCandles);
@@ -93,6 +95,13 @@ export default async function getStatus() {
         latestObservedAt: latestOpenInterest?.observedAt ?? null,
         openInterestUsd: latestOpenInterest?.openInterestUsd ?? null,
         ageMinutes: openInterestAgeMs === null ? null : Math.round(openInterestAgeMs / 60000),
+        recovery: latestOpenInterestRecovery ? {
+          status: latestOpenInterestRecovery.status,
+          targetObservedAt: latestOpenInterestRecovery.targetObservedAt,
+          cursorObservedAt: latestOpenInterestRecovery.cursorObservedAt,
+          lastPageCount: latestOpenInterestRecovery.lastPageCount,
+          updatedAt: latestOpenInterestRecovery.updatedAt?.toISOString?.() ?? null,
+        } : { status: 'not_needed' },
       },
     },
     forecastCount,
