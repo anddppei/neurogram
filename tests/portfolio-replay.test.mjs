@@ -93,10 +93,13 @@ test('realized funding estimates charge positive-rate longs and credit positive-
   const positionValue = 1000 * fundingMark / candles[1].open;
   assert.ok(Math.abs(long.fundingPnlEstimate + positionValue * 0.001) < 1e-9);
   assert.ok(Math.abs(short.fundingPnlEstimate - positionValue * 0.001) < 1e-9);
-  assert.equal(long.fundingCoverageComplete, true);
-  assert.equal(short.fundingCoverageComplete, true);
+  assert.equal(long.fundingWindowBracketsTrades, true);
+  assert.equal(short.fundingWindowBracketsTrades, true);
+  assert.equal(long.fundingCoverageVerified, false);
   assert.equal(result.fundingIncluded, false);
-  assert.equal(result.fundingAdjustedEstimateAvailable, true);
+  assert.equal(result.fundingAdjustedEstimateAvailable, false);
+  assert.equal(long.fundingAdjustedNetPnlEstimate, null);
+  assert.ok(Number.isFinite(long.observedFundingPnlEstimate));
 });
 
 test('funding-adjusted PnL is withheld when funding history does not bracket the trade', () => {
@@ -107,7 +110,8 @@ test('funding-adjusted PnL is withheld when funding history does not bracket the
     horizonBars: 4, initialCapital: 1000, maxConcurrentPositions: 1,
     feeRatePerSide: 0, slippageRatePerSide: 0,
   });
-  assert.equal(result.models[0].fundingCoverageComplete, false);
+  assert.equal(result.models[0].fundingWindowBracketsTrades, false);
+  assert.equal(result.models[0].fundingCoverageVerified, false);
   assert.equal(result.models[0].fundingAdjustedNetPnlEstimate, null);
   assert.equal(result.fundingIncluded, false);
   assert.equal(result.fundingAdjustedEstimateAvailable, false);
