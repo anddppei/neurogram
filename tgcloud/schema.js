@@ -26,7 +26,7 @@ export const fundingRates = table('funding_rates', {
   instrument: text('instrument').notNull(),
   fundingTime: text('funding_time').notNull(),
   realizedRate: real('realized_rate').notNull(),
-  fundingRate: real('funding_rate').notNull(),
+  fundingRate: real('funding_rate'),
   method: text('method').notNull(),
   formulaType: text('formula_type').notNull(),
   sourceHash: text('source_hash').notNull(),
