@@ -72,6 +72,7 @@ jobs:
           npx tgcloud run tasks/gramResearch '{}'
           npx tgcloud run tasks/gramFundingResearch '{}'
           npx tgcloud run tasks/gramMarkPriceResearch '{}'
+          npx tgcloud run tasks/gramCandleRecovery '{}'
           npx tgcloud tasks
       - name: Skip until the repository secret is configured
         if: ${{ env.TGCLOUD_TOKEN == '' }}

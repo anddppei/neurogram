@@ -119,3 +119,18 @@ export const systemRuns = table('system_runs', {
 }, (t) => ({
   byStartedAt: index('idx_system_runs_started_at').on(t.startedAt),
 }));
+
+
+export const candleRecoveryState = table('candle_recovery_state', {
+  recoveryId: text('recovery_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  interval: text('interval').notNull(),
+  targetOpenTime: text('target_open_time').notNull(),
+  cursorOpenTime: text('cursor_open_time').notNull(),
+  status: text('status').notNull(),
+  lastPageCount: integer('last_page_count').notNull().default(0),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byStatusUpdated: index('idx_candle_recovery_status_updated').on(t.status, t.updatedAt),
+  bySymbolInterval: index('idx_candle_recovery_symbol_interval').on(t.symbol, t.interval),
+}));

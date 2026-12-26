@@ -238,3 +238,83 @@ export async function fetchFundingRateHistory({
   rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
   return rates;
 }
+
+
+const OKX_HISTORY_CANDLES_URL = 'https://www.okx.com/api/v5/market/history-candles';
+
+/**
+ * Fetch one bounded page of closed historical GRAMUSDT 15m candles older
+ * than the supplied cursor. The caller advances the cursor to the oldest
+ * returned candle so recovery remains bounded to one public request per run.
+ */
+export async function fetchHistoricalClosedCandles({
+  fetchImpl,
+  afterMs,
+  nowMs = Date.now(),
+  limit = 100,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('TGCloud fetch implementation is required');
+  if (!Number.isSafeInteger(afterMs) || afterMs <= 0) {
+    throw new TypeError('afterMs must be a positive safe integer');
+  }
+  if (!Number.isFinite(nowMs)) throw new TypeError('nowMs must be finite');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 300) {
+    throw new RangeError('historical candle limit must be an integer between 1 and 300');
+  }
+
+  const url = `${OKX_HISTORY_CANDLES_URL}?instId=${INSTRUMENT}&bar=${INTERVAL}&after=${afterMs}&limit=${limit}`;
+  const response = await fetchImpl(url);
+  if (!response.ok) throw new Error(`OKX historical candles HTTP error: ${response.status}`);
+  const payload = await response.json();
+  if (payload?.code !== '0' || !Array.isArray(payload.data)) {
+    throw new Error(`OKX historical candle API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
+  }
+
+  const byOpenTime = new Map();
+  for (const row of payload.data) {
+    if (!Array.isArray(row) || row.length < 9) {
+      throw new Error('Unexpected OKX historical candle schema');
+    }
+    const openTimeMs = Number(row[0]);
+    if (!Number.isSafeInteger(openTimeMs) || openTimeMs <= 0) {
+      throw new Error('Invalid OKX historical candle timestamp');
+    }
+    if (openTimeMs >= afterMs || row[8] !== '1') continue;
+    const closeTimeMs = openTimeMs + INTERVAL_MS;
+    if (closeTimeMs > nowMs) continue;
+
+    const open = finitePositive(row[1], 'historical open');
+    const high = finitePositive(row[2], 'historical high');
+    const low = finitePositive(row[3], 'historical low');
+    const close = finitePositive(row[4], 'historical close');
+    const volume = Number(row[6]);
+    const quoteVolume = Number(row[7]);
+    if (![volume, quoteVolume].every((v) => Number.isFinite(v) && v >= 0)) {
+      throw new Error('OKX returned invalid historical candle volume');
+    }
+    if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) {
+      throw new Error('OKX returned inconsistent historical OHLC values');
+    }
+
+    byOpenTime.set(openTimeMs, {
+      candleId: `${SYMBOL}:${INTERVAL}:${openTimeMs}`,
+      symbol: SYMBOL,
+      interval: INTERVAL,
+      openTime: new Date(openTimeMs).toISOString(),
+      closeTime: new Date(closeTimeMs).toISOString(),
+      openTimeMs,
+      closeTimeMs,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      quoteVolume,
+      sourceHash: await sha256(row),
+      rawPayload: row,
+      confirm: true,
+    });
+  }
+
+  return [...byOpenTime.values()].sort((a, b) => a.openTimeMs - b.openTimeMs);
+}
