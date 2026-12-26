@@ -42,3 +42,36 @@ def test_ppo_environment_is_paper_only_and_charges_turnover():
 def test_ppo_environment_rejects_bad_market_data():
     with pytest.raises(ValueError, match="positive"):
         GramPaperTradingEnv(np.zeros((4, 2)), np.array([1.0, 0.0, 1.0, 1.0]))
+
+
+def test_ppo_research_cli_dispatches_to_isolated_trainer(monkeypatch, capsys):
+    import sys
+
+    from neurogram import cli, rl_research
+
+    captured = {}
+
+    def fake_train(**kwargs):
+        captured.update(kwargs)
+        return {"algorithm": "PPO", "paper_only": True, "real_orders_enabled": False}
+
+    monkeypatch.setattr(cli, "load_config", lambda: {})
+    monkeypatch.setattr(rl_research, "train_ppo_research", fake_train)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "neurogram", "ppo-research", "--data", "gram.csv",
+            "--output", "ppo-run", "--timesteps", "12000", "--seed", "123",
+        ],
+    )
+
+    cli.main()
+
+    assert captured == {
+        "data_path": "gram.csv",
+        "output_dir": "ppo-run",
+        "total_timesteps": 12000,
+        "seed": 123,
+    }
+    assert '"algorithm": "PPO"' in capsys.readouterr().out
