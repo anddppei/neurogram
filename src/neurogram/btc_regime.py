@@ -35,11 +35,11 @@ def build_btc_regime_signals(gram: pd.DataFrame, btc: pd.DataFrame) -> pd.DataFr
     threshold is shifted by one row, so the current volatility observation
     cannot influence its own threshold.
     """
-    required_gram = {"open_time", "close"}
+    required_gram = {"open_time", "open", "close"}
     required_btc = {"open_time", "close"}
     if not required_gram.issubset(gram.columns) or not required_btc.issubset(btc.columns):
         raise ValueError("GRAM and BTC inputs require open_time and close columns")
-    g = gram[["open_time", "close"]].copy()
+    g = gram[["open_time", "open", "close"]].copy()
     b = btc[["open_time", "close"]].copy()
     g["open_time"] = pd.to_datetime(g["open_time"], utc=True)
     b["open_time"] = pd.to_datetime(b["open_time"], utc=True)
@@ -52,6 +52,7 @@ def build_btc_regime_signals(gram: pd.DataFrame, btc: pd.DataFrame) -> pd.DataFr
     if len(g) > 1 and not g["open_time"].diff().iloc[1:].eq(pd.Timedelta(minutes=15)).all():
         raise ValueError("Paired candles must be contiguous 15m bars")
 
+    g_open = pd.to_numeric(g["open"], errors="coerce")
     g_close = pd.to_numeric(g["close"], errors="coerce")
     b_close = pd.to_numeric(b["close"], errors="coerce")
     if (g_close.dropna() <= 0).any() or (b_close.dropna() <= 0).any():
@@ -70,7 +71,7 @@ def build_btc_regime_signals(gram: pd.DataFrame, btc: pd.DataFrame) -> pd.DataFr
     downside_shock = (btc_ret_4 <= BTC_SHOCK_1H) | (btc_ret_16 <= BTC_SHOCK_4H)
     volatility_stress = btc_vol_20 > vol_threshold
     valid = (
-        g_close.notna() & b_close.notna() & btc_ret_4.notna()
+        g_open.notna() & g_close.notna() & b_close.notna() & btc_ret_4.notna()
         & btc_ret_16.notna() & btc_vol_20.notna() & vol_threshold.notna()
     )
     return pd.DataFrame({
@@ -84,6 +85,7 @@ def build_btc_regime_signals(gram: pd.DataFrame, btc: pd.DataFrame) -> pd.DataFr
         "btc_stress": (downside_shock | volatility_stress).fillna(False).astype(bool),
         "valid": valid.astype(bool),
         "gram_close": g_close,
+        "gram_next_open": g_open.shift(-1),
     })
 
 
@@ -198,9 +200,9 @@ def run_btc_regime_study(
     signals = build_btc_regime_signals(gram, btc)
     horizon = HORIZON_BARS
     forward_1h = signals["gram_close"].shift(-horizon) / signals["gram_close"] - 1.0
-    valid = signals["valid"] & forward_1h.notna()
-    event_stress = signals.loc[valid, "btc_stress"]
-    event_returns = forward_1h.loc[valid]
+    event_valid = signals["valid"] & forward_1h.notna()
+    event_stress = signals.loc[event_valid, "btc_stress"]
+    event_returns = forward_1h.loc[event_valid]
     stress_mask = event_stress.astype(bool)
     calm_mask = ~stress_mask
 
@@ -237,12 +239,12 @@ def run_btc_regime_study(
             "snapshot_hashes": manifest["files_sha256"],
             "total_source_rows": int(len(gram_all)),
             "pre_holdout_rows_before_features": int(pre_holdout_end),
-            "valid_event_rows": int(valid.sum()),
-            "first_valid_time": signals.loc[valid, "open_time"].iloc[0].isoformat(),
-            "last_valid_time": signals.loc[valid, "open_time"].iloc[-1].isoformat(),
+            "valid_event_rows": int(event_valid.sum()),
+            "first_valid_time": signals.loc[event_valid, "open_time"].iloc[0].isoformat(),
+            "last_valid_time": signals.loc[event_valid, "open_time"].iloc[-1].isoformat(),
         },
         "protocol": {
-            "signal_timing": "use only closed BTC candle at decision timestamp; enter GRAM at same timestamp close",
+            "signal_timing": "use only closed BTC candle at decision timestamp; enter at next GRAM 15m open and exit at close four bars after the decision candle",
             "downside_shock_rule": "BTC return over 4 bars <= -1.0% OR return over 16 bars <= -2.0%",
             "volatility_stress_rule": "BTC 20-bar return volatility above prior-only rolling 30-day 90th percentile; minimum 7 days history",
             "combined_gate": "abstain from GRAM long exposure when downside shock OR volatility stress is true",
