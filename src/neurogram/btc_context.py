@@ -98,7 +98,9 @@ def build_btc_context_features(
     btc = btc.sort_values("open_time").set_index("open_time")
     # Restore missing 15m slots before computing returns so a gap is never
     # mistaken for a one-bar move.
-    full_index = pd.date_range(btc.index.min(), btc.index.max(), freq="15min", tz="UTC")
+    full_index = pd.date_range(
+        btc.index.min(), btc.index.max(), freq="15min", tz="UTC", name="open_time"
+    )
     btc = btc.reindex(full_index)
     close = pd.to_numeric(btc["close"], errors="coerce")
     volume = pd.to_numeric(btc["volume"], errors="coerce")
