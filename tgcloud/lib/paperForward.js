@@ -8,6 +8,53 @@ function finite(value, name) {
   return number;
 }
 
+function probabilityQuality(scores, binCount = 10) {
+  if (!scores.length) {
+    return {
+      probabilityScoreObservations: 0,
+      brierScore: null,
+      logLoss: null,
+      expectedCalibrationError: null,
+      calibrationBins: [],
+    };
+  }
+  const epsilon = 1e-15;
+  const brierScore = scores.reduce((sum, item) => sum + (item.probability - item.actualUp) ** 2, 0) / scores.length;
+  const logLoss = -scores.reduce((sum, item) => {
+    const p = Math.min(1 - epsilon, Math.max(epsilon, item.probability));
+    return sum + item.actualUp * Math.log(p) + (1 - item.actualUp) * Math.log(1 - p);
+  }, 0) / scores.length;
+  const bins = Array.from({ length: binCount }, (_, index) => ({
+    lower: index / binCount,
+    upper: (index + 1) / binCount,
+    count: 0,
+    probabilitySum: 0,
+    positiveSum: 0,
+  }));
+  for (const item of scores) {
+    const index = Math.min(binCount - 1, Math.floor(item.probability * binCount));
+    bins[index].count += 1;
+    bins[index].probabilitySum += item.probability;
+    bins[index].positiveSum += item.actualUp;
+  }
+  const calibrationBins = bins.filter((bin) => bin.count > 0).map((bin) => ({
+    lower: bin.lower,
+    upper: bin.upper,
+    count: bin.count,
+    meanPredictedProbability: bin.probabilitySum / bin.count,
+    observedPositiveRate: bin.positiveSum / bin.count,
+  }));
+  const expectedCalibrationError = calibrationBins.reduce((sum, bin) =>
+    sum + (bin.count / scores.length) * Math.abs(bin.meanPredictedProbability - bin.observedPositiveRate), 0);
+  return {
+    probabilityScoreObservations: scores.length,
+    brierScore,
+    logLoss,
+    expectedCalibrationError,
+    calibrationBins,
+  };
+}
+
 export function evaluatePaperForwardObservations({
   observations,
   candles,
@@ -57,7 +104,7 @@ export function evaluatePaperForwardObservations({
 
     if (!groups.has(modelSha256)) groups.set(modelSha256, {
       modelSha256, observations: 0, settled: 0, pending: 0, abstained: 0,
-      directionalTrades: 0, wins: 0, netReturns: [], grossReturns: [],
+      directionalTrades: 0, wins: 0, netReturns: [], grossReturns: [], probabilityScores: [],
       firstEntryTime: null, lastEntryTime: null,
     });
     const group = groups.get(modelSha256);
@@ -71,16 +118,25 @@ export function evaluatePaperForwardObservations({
       continue;
     }
     group.settled += 1;
-    if (direction === 0) {
-      group.abstained += 1;
-      continue;
-    }
     const entryPrice = finite(executionCandle.open, 'execution open');
     const exitPrice = finite(targetCandle.close, 'target close');
     if (entryPrice <= 0 || exitPrice <= 0) {
       throw new RangeError('Execution and target prices must be positive');
     }
-    const gross = direction * (exitPrice / entryPrice - 1);
+    const underlyingReturn = exitPrice / entryPrice - 1;
+    // Probability scores use every settled observation, including abstentions.
+    // Exactly flat outcomes are omitted because they have no binary direction.
+    if (underlyingReturn !== 0) {
+      group.probabilityScores.push({
+        probability: probability,
+        actualUp: underlyingReturn > 0 ? 1 : 0,
+      });
+    }
+    if (direction === 0) {
+      group.abstained += 1;
+      continue;
+    }
+    const gross = direction * underlyingReturn;
     const net = gross - 2 * (fee + slippage);
     group.directionalTrades += 1;
     group.grossReturns.push(gross);
@@ -104,6 +160,8 @@ export function evaluatePaperForwardObservations({
       netReturnSum: trades ? group.netReturns.reduce((sum, value) => sum + value, 0) : null,
       overlapPolicy: 'independent_overlapping_forecast_cohorts_no_portfolio_drawdown',
       meanNetReturn: trades ? group.netReturns.reduce((sum, value) => sum + value, 0) / trades : null,
+      ...probabilityQuality(group.probabilityScores),
+      probabilityQualityScope: 'all_settled_observations_including_abstentions_excluding_exactly_flat_outcomes',
       firstEntryTime: group.firstEntryTime,
       lastEntryTime: group.lastEntryTime,
     };
