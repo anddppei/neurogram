@@ -1,9 +1,10 @@
 import { fetch } from 'sdk';
 import { candidate, candidateSha256 } from '../lib/candidateModel.js';
 import { inferCompactCandidate } from '../lib/candidate.js';
-import { fetchClosedCandles } from '../lib/okx.js';
+import { fetchClosedCandles, fetchFundingRateHistory } from '../lib/okx.js';
 import {
   persistClosedCandles,
+  persistFundingRates,
   persistInferenceObservation,
   recordSystemRun,
   settleDueForecasts,
@@ -39,6 +40,22 @@ export default async function gramResearchTask() {
       observationThreshold: inference.observationThreshold,
       createdAt: new Date(),
     });
+
+    let fundingRatesFetched = 0;
+    let fundingRatesInserted = 0;
+    let fundingHistoryError = null;
+    let fundingCoverageStart = null;
+    let fundingCoverageEnd = null;
+    try {
+      const rates = await fetchFundingRateHistory({ fetchImpl: fetch, limit: 400 });
+      fundingRatesFetched = rates.length;
+      fundingCoverageStart = rates[0]?.fundingTime ?? null;
+      fundingCoverageEnd = rates[rates.length - 1]?.fundingTime ?? null;
+      fundingRatesInserted = await persistFundingRates(rates, new Date());
+    } catch (error) {
+      fundingHistoryError = String(error?.message ?? error);
+    }
+
     const settlement = await settleDueForecasts(candles, new Date());
     const finishedAt = new Date();
     const details = {
@@ -56,6 +73,12 @@ export default async function gramResearchTask() {
       probabilityUp: inference.probabilityUp,
       observationThreshold: inference.observationThreshold,
       thresholdIsValidated: false,
+      fundingCollection: 'public_realized_settlements',
+      fundingRatesFetched,
+      fundingRatesInserted,
+      fundingCoverageStart,
+      fundingCoverageEnd,
+      fundingHistoryError,
       forecastCreation: 'disabled',
       realOrdersEnabled: false,
       settlementsDue: settlement.due,
