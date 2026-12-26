@@ -114,6 +114,20 @@ class GramPaperTradingEnv(_EnvBase):
         return self._observation(), reward, terminated, False, info
 
 
+def _build_ppo_features(candles: pd.DataFrame) -> pd.DataFrame:
+    """Build PPO-only features with a zero-safe log-volume change.
+
+    Shared GRU features remain untouched to preserve its validated tensor parity.
+    log1p(volume).diff() is finite when the previous candle has zero volume.
+    """
+    features = build_features(candles).copy()
+    volume = pd.to_numeric(candles["volume"], errors="coerce").to_numpy(dtype=np.float64)
+    if not np.isfinite(volume).all() or (volume < 0).any():
+        raise ValueError("PPO volume input must be finite and non-negative")
+    features["volume_change"] = np.log1p(pd.Series(volume, index=candles.index)).diff()
+    return features.replace([np.inf, -np.inf], np.nan)
+
+
 def _evaluate(model, features: np.ndarray, closes: np.ndarray) -> dict:
     """Evaluate one continuous validation segment; PF is explicitly bar-based."""
     env = GramPaperTradingEnv(features, closes)
@@ -220,7 +234,7 @@ def train_ppo_research(
     split = int(len(raw) * (0.70 / 0.85))
     if split < 1_000 or len(raw) - split < 200:
         raise ValueError("insufficient train/validation rows after the retired holdout boundary")
-    features = build_features(raw).replace([np.inf, -np.inf], np.nan)
+    features = _build_ppo_features(raw)
     valid = features.notna().all(axis=1).to_numpy(copy=True)
     valid &= np.isfinite(raw["close"].to_numpy(dtype=float))
     # Keep chronological positions; no rows from the retired holdout enter this matrix.
