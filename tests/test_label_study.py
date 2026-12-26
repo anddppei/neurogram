@@ -38,6 +38,7 @@ def test_triple_barrier_uses_next_open_and_conservative_double_touch():
     assert labels.loc[0, "label"] == 1
     assert labels.loc[1, "label"] == -1
     assert labels.loc[2, "label"] == 0  # both barriers touched in one candle
+    assert np.isnan(labels.loc[2, "gross_return"])  # ambiguous path is not scored
     assert labels.loc[3, "label"] == 0  # timeout
 
 

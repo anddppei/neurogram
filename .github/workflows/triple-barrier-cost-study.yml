@@ -1,6 +1,11 @@
 name: GRAMUSDT Triple Barrier and Cost-Aware Paper Study
 # Manual-only research. This workflow does not deploy or place orders.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/neurogram/label_study.py"
+      - ".github/workflows/triple-barrier-cost-study.yml"
   workflow_dispatch:
     inputs:
       days:
