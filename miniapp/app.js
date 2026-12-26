@@ -35,6 +35,7 @@
     $('observations').textContent = '—';
     $('open-interest-usd').textContent = '—';
     $('open-interest-age').textContent = '—';
+    $('open-interest-recovery').textContent = '—';
     $('probability').textContent = '—';
     for (const id of [
       'settled-observations', 'pending-observations', 'directional-trades',
@@ -82,6 +83,14 @@
       $('open-interest-age').textContent = openInterest?.ageMinutes == null
         ? (openInterest?.status === 'unavailable' ? 'Пока недоступно' : '—')
         : `${openInterest.ageMinutes} мин · ${openInterest.status === 'fresh' ? 'свежее' : 'устарело'}`;
+      const recoveryStatus = openInterest?.recovery?.status || 'not_needed';
+      const recoveryLabels = {
+        not_needed: 'Не требуется',
+        pending: 'Ожидает восстановления',
+        completed: 'Восстановлено',
+        stalled: 'Остановлено · требуется проверка',
+      };
+      $('open-interest-recovery').textContent = recoveryLabels[recoveryStatus] || 'Неизвестно';
       $('probability').textContent = status.lastInference
         ? percent(status.lastInference.probabilityUp)
         : '—';
