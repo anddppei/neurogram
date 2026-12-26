@@ -12,6 +12,7 @@ from .btc_regime import run_btc_regime_study
 from .label_study import run_triple_barrier_cost_study
 from .tree_benchmark import run_tree_model_benchmark
 from .candle_ablation import run_candle_structure_ablation
+from .open_interest_volatility import run_open_interest_volatility_study
 
 
 def main():
@@ -75,6 +76,12 @@ def main():
     )
     candle_ablation.add_argument("--data", default="data/gramusdt_15m.csv")
     candle_ablation.add_argument("--output", default="artifacts/candle-structure-ablation")
+    oi_study = sub.add_parser(
+        "open-interest-volatility-study",
+        help="Test whether finalized GRAMUSDT OI adds value for next-four-bar volatility",
+    )
+    oi_study.add_argument("--data", default="data/gramusdt_15m_with_oi.csv")
+    oi_study.add_argument("--output", default="artifacts/open-interest-volatility-study")
     ppo = sub.add_parser("ppo-research", help="Run isolated PPO GRAMUSDT paper research (optional RL extra)")
     ppo.add_argument("--data", default="data/gramusdt_15m.csv")
     ppo.add_argument("--output", default="artifacts/ppo-research")
@@ -143,6 +150,12 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "candle-structure-ablation":
         result = run_candle_structure_ablation(
+            data_path=args.data,
+            output_dir=args.output,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "open-interest-volatility-study":
+        result = run_open_interest_volatility_study(
             data_path=args.data,
             output_dir=args.output,
         )
