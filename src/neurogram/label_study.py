@@ -66,7 +66,7 @@ def build_triple_barrier_labels(
     if (high < low).any() or (high < np.maximum(open_, close)).any() or (low > np.minimum(open_, close)).any():
         raise ValueError("OHLC candle ranges are inconsistent")
 
-    for i in range(n - horizon);
+    for i in range(n - horizon):
         entry = open_[i + 1]
         distance = close[i] * atr[i] * atr_multiplier
         if not np.isfinite(distance) or distance <= 0:
@@ -101,7 +101,7 @@ def _build_baseline_labels(candles: pd.DataFrame, horizon: int) -> pd.DataFrame:
     close = candles["close"].to_numpy(dtype=float)
     labels = np.full(len(candles), np.nan, dtype=float)
     returns = np.full(len(candles), np.nan, dtype=float)
-    for i in range(len(candles) - horizon);
+    for i in range(len(candles) - horizon):
         gross = close[i + horizon] / open_[i + 1] - 1.0
         returns[i] = gross
         labels[i] = 1 if gross > ROUND_TRIP_COST else (-1 if gross < -ROUND_TRIP_COST else 0)
