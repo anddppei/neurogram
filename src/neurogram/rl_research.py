@@ -168,11 +168,29 @@ def _evaluate(model, features: np.ndarray, closes: np.ndarray) -> dict:
     }
 
 
-def _require_contiguous_rows(mask: np.ndarray, label: str) -> None:
+def _require_contiguous_rows(
+    mask: np.ndarray, label: str, features: pd.DataFrame | None = None
+) -> None:
     """Prevent silently treating separated candles as adjacent environment steps."""
     positions = np.flatnonzero(mask)
     if len(positions) > 1 and np.any(np.diff(positions) != 1):
-        raise ValueError(f"{label} feature rows contain gaps; refusing non-contiguous transitions")
+        missing = np.flatnonzero(~mask)
+        missing = missing[(missing > positions[0]) & (missing < positions[-1])]
+        details = ""
+        if features is not None and len(missing):
+            counts = features.iloc[missing].isna().sum()
+            counts = {str(name): int(count) for name, count in counts.items() if count}
+            examples = [
+                {
+                    "row": int(row),
+                    "invalid_features": features.columns[features.iloc[row].isna()].tolist(),
+                }
+                for row in missing[:8]
+            ]
+            details = f"; invalid_feature_counts={counts}; examples={examples}"
+        raise ValueError(
+            f"{label} feature rows contain gaps; refusing non-contiguous transitions{details}"
+        )
 
 
 def train_ppo_research(
@@ -210,8 +228,8 @@ def train_ppo_research(
     close = raw["close"].to_numpy(dtype=np.float64)
     train_mask = valid & (np.arange(len(raw)) < split)
     validation_mask = valid & (np.arange(len(raw)) >= split)
-    _require_contiguous_rows(train_mask, "training")
-    _require_contiguous_rows(validation_mask, "validation")
+    _require_contiguous_rows(train_mask, "training", features)
+    _require_contiguous_rows(validation_mask, "validation", features)
     if train_mask.sum() < 500 or validation_mask.sum() < 100:
         raise ValueError("insufficient feature-ready train or validation rows")
     scaler = StandardScaler().fit(x[train_mask])
