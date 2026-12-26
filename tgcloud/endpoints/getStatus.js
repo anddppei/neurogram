@@ -1,6 +1,7 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
 import { inferenceObservations, marketCandles, shadowForecasts, systemRuns } from '../schema.js';
+import { evaluatePaperHeartbeat } from '../lib/heartbeat.js';
 
 export default async function getStatus() {
   const latestRun = await db.select().from(systemRuns)
@@ -9,6 +10,8 @@ export default async function getStatus() {
     .orderBy(desc(shadowForecasts.createdAt)).limit(1).get();
   const latestInference = await db.select().from(inferenceObservations)
     .orderBy(desc(inferenceObservations.createdAt)).limit(1).get();
+  const latestCandle = await db.select().from(marketCandles)
+    .orderBy(desc(marketCandles.closeTime)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
   const forecastCount = await db.$count(shadowForecasts);
   const inferenceObservationCount = await db.$count(inferenceObservations);
@@ -19,12 +22,14 @@ export default async function getStatus() {
   const observationFresh = Number.isFinite(observationAgeMs)
     && observationAgeMs >= 0
     && observationAgeMs <= 30 * 60 * 1000;
+  const heartbeat = evaluatePaperHeartbeat({ latestRun, latestInference, latestCandle, nowMs });
 
   return {
     symbol: 'GRAMUSDT',
     interval: '15m',
     mode: 'paper',
     realOrdersEnabled: false,
+    heartbeat,
     status: latestRun?.status === 'success'
       ? (observationFresh ? 'observation_active' : latestInference ? 'observation_stale' : 'data_collection_active')
       : latestRun?.status === 'failed' ? 'cycle_failed' : 'awaiting_first_successful_cycle',
