@@ -140,33 +140,55 @@ def _feature_ablation_diagnostics(model, validation_x: torch.Tensor,
 
 def _paper_metrics(frame: pd.DataFrame, indices: np.ndarray, probabilities: np.ndarray,
                    threshold: float, fee: float, slippage: float, horizon: int) -> dict:
-    close = frame["close"].to_numpy(dtype=float)
+    """Evaluate post-close signals with executable next-open entries.
+
+    The classifier close-to-close label is unchanged, but paper returns include
+    the gap between the signal close and the next candle executable open.
+    Positions exit at the close of the configured horizon candle.
+    """
+    if "open" not in frame.columns or "close" not in frame.columns:
+        raise ValueError("Paper execution requires open and close candle prices")
+    open_prices = frame["open"].to_numpy(dtype=float)
+    close_prices = frame["close"].to_numpy(dtype=float)
     trades = []
     next_entry_index = 0
     for idx, probability in zip(indices, probabilities):
         if idx < next_entry_index:
             continue
         direction = 1 if probability >= threshold else (-1 if probability <= 1 - threshold else 0)
-        if direction == 0 or idx + horizon >= len(close):
+        if direction == 0 or idx + horizon >= len(close_prices) or idx + 1 >= len(open_prices):
             continue
-        gross = close[idx + horizon] / close[idx] - 1
+        entry_price = open_prices[idx + 1]
+        exit_price = close_prices[idx + horizon]
+        if (not np.isfinite(entry_price) or not np.isfinite(exit_price)
+                or entry_price <= 0 or exit_price <= 0):
+            continue
+        gross = exit_price / entry_price - 1
         net = net_round_trip_return(direction, gross, fee, slippage)
-        trades.append({"index": int(idx), "direction": direction, "net_return": float(net)})
+        trades.append({
+            "index": int(idx), "entry_index": int(idx + 1),
+            "exit_index": int(idx + horizon), "direction": direction,
+            "entry_price": float(entry_price), "exit_price": float(exit_price),
+            "net_return": float(net),
+        })
         next_entry_index = idx + horizon
     if not trades:
-        return {"trades": 0, "win_rate": 0.0, "net_return": 0.0,
-                "profit_factor": 0.0, "max_drawdown": 0.0}
+        return {
+            "trades": 0, "win_rate": 0.0, "net_return": 0.0,
+            "profit_factor": 0.0, "max_drawdown": 0.0,
+            "execution_model": "next_bar_open_to_horizon_close",
+        }
     returns = np.asarray([item["net_return"] for item in trades], dtype=float)
     equity = np.cumprod(1 + returns)
     peaks = np.maximum.accumulate(np.r_[1.0, equity])[1:]
     drawdown = equity / peaks - 1
     gains, losses = returns[returns > 0].sum(), -returns[returns < 0].sum()
     return {
-        "trades": int(len(returns)),
-        "win_rate": float((returns > 0).mean()),
+        "trades": int(len(returns)), "win_rate": float((returns > 0).mean()),
         "net_return": float(equity[-1] - 1),
         "profit_factor": float(gains / losses) if losses > 0 else (999.0 if gains > 0 else 0.0),
         "max_drawdown": float(abs(drawdown.min())),
+        "execution_model": "next_bar_open_to_horizon_close",
     }
 
 
@@ -201,7 +223,7 @@ def _feature_variant_columns(feature_names: list[str]) -> dict[str, list[str]]:
 
 
 def _run_feature_variant_comparison(
-    features: pd.DataFrame, y: np.ndarray, closes: np.ndarray,
+    features: pd.DataFrame, y: np.ndarray, opens: np.ndarray, closes: np.ndarray,
     train_end: int, seq_len: int, horizon: int, cfg: dict,
     fee: float, slippage: float,
 ) -> dict:
@@ -215,7 +237,7 @@ def _run_feature_variant_comparison(
             continue
         matrix = features.loc[:, columns].to_numpy(dtype=np.float32)
         result = _run_walk_forward_research(
-            matrix, y, closes, train_end, seq_len, horizon, cfg,
+            matrix, y, opens, closes, train_end, seq_len, horizon, cfg,
             fee, slippage, columns,
         )
         result["feature_count"] = len(columns)
@@ -240,7 +262,7 @@ def _run_feature_variant_comparison(
 
 
 def _run_model_complexity_comparison(
-    features: pd.DataFrame, y: np.ndarray, closes: np.ndarray,
+    features: pd.DataFrame, y: np.ndarray, opens: np.ndarray, closes: np.ndarray,
     train_end: int, seq_len: int, horizon: int, cfg: dict,
     fee: float, slippage: float,
 ) -> dict:
@@ -265,7 +287,7 @@ def _run_model_complexity_comparison(
         variant_cfg["training"]["logistic_c"] = 0.1
         matrix = base_features.to_numpy(dtype=np.float32)
         result = _run_walk_forward_research(
-            matrix, y, closes, train_end, seq_len, horizon, variant_cfg,
+            matrix, y, opens, closes, train_end, seq_len, horizon, variant_cfg,
             fee, slippage, base_columns,
         )
         result["feature_count"] = len(base_columns)
@@ -286,7 +308,7 @@ def _run_model_complexity_comparison(
     }
 
 
-def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndarray,
+def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarray, closes: np.ndarray,
                                train_end: int, seq_len: int, horizon: int,
                                cfg: dict, fee: float, slippage: float,
                                feature_names: list[str]) -> dict:
@@ -376,7 +398,7 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, closes: np.ndar
         baseline_inference_prob = _correct_class_weighted_probabilities(
             baseline.predict_proba(x_scaled[inference_indices, :])[:, 1], weights
         )
-        fold_frame = pd.DataFrame({"close": closes})
+        fold_frame = pd.DataFrame({"open": opens, "close": closes})
         results.append({
             "fold": int(fold["fold"]), "train_targets": int(len(train_targets)),
             "validation_targets": int(len(validation_targets)),
@@ -707,6 +729,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     frame = frame.iloc[first_valid:].reset_index(drop=True)
     x_raw = features.to_numpy(dtype=np.float32)
     y = labels.to_numpy(dtype=np.float32)
+    opens = frame["open"].to_numpy(dtype=float)
     closes = frame["close"].to_numpy(dtype=float)
     times = frame["open_time"].astype(str).to_numpy()
 
@@ -722,12 +745,12 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
     val_targets = eligible[(eligible >= train_end) & (eligible < val_end - horizon)]
     test_targets = eligible[(eligible >= val_end) & (eligible < n - horizon)]
     feature_variant_comparison = _run_feature_variant_comparison(
-        features, y, closes, train_end, seq_len, horizon, cfg,
+        features, y, opens, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
         float(cfg["evaluation"]["slippage_rate_per_side"]),
     )
     model_complexity_comparison = _run_model_complexity_comparison(
-        features, y, closes, train_end, seq_len, horizon, cfg,
+        features, y, opens, closes, train_end, seq_len, horizon, cfg,
         float(cfg["evaluation"]["fee_rate_per_side"]),
         float(cfg["evaluation"]["slippage_rate_per_side"]),
     )
@@ -831,7 +854,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
 
     fee = float(cfg["evaluation"]["fee_rate_per_side"])
     slippage = float(cfg["evaluation"]["slippage_rate_per_side"])
-    close_frame = pd.DataFrame({"close": closes})
+    close_frame = pd.DataFrame({"open": opens, "close": closes})
     threshold_selection = _select_validation_threshold(
         close_frame, val_inference_indices, val_prob, fee, slippage, horizon)
     # This threshold belongs only to the reference GRU trained on the complete

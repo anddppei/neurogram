@@ -5,7 +5,7 @@ from neurogram.training import _paper_metrics
 
 
 def test_paper_metrics_respects_probability_threshold_and_costs():
-    frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 103.0, 104.0]})
+    frame = pd.DataFrame({"open": [100.0, 100.5, 101.5, 102.5, 103.5], "close": [100.0, 101.0, 102.0, 103.0, 104.0]})
     result = _paper_metrics(frame, np.array([0, 1]), np.array([0.8, 0.5]),
                             0.6, 0.001, 0.001, 1)
     assert result["trades"] == 1
@@ -14,7 +14,7 @@ def test_paper_metrics_respects_probability_threshold_and_costs():
 
 
 def test_no_trade_when_probability_is_neutral():
-    frame = pd.DataFrame({"close": [100.0, 101.0, 102.0]})
+    frame = pd.DataFrame({"open": [100.0, 100.5, 101.5], "close": [100.0, 101.0, 102.0]})
     result = _paper_metrics(frame, np.array([0]), np.array([0.5]),
                             0.6, 0.001, 0.001, 1)
     assert result["trades"] == 0
@@ -22,7 +22,7 @@ def test_no_trade_when_probability_is_neutral():
 
 
 def test_paper_metrics_does_not_overlap_positions():
-    frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 103.0, 104.0]})
+    frame = pd.DataFrame({"open": [100.0, 100.5, 101.5, 102.5, 103.5], "close": [100.0, 101.0, 102.0, 103.0, 104.0]})
     result = _paper_metrics(frame, np.array([0, 1, 2]), np.array([0.9, 0.9, 0.9]),
                             0.6, 0.0, 0.0, 2)
     assert result["trades"] == 2
@@ -66,7 +66,7 @@ def test_candle_validation_rejects_duplicate_timestamps():
 
 def test_validation_threshold_selection_fails_closed_when_no_candidate_passes():
     from neurogram.training import _select_validation_threshold
-    frame = pd.DataFrame({"close": np.linspace(100.0, 90.0, 500)})
+    frame = pd.DataFrame({"open": np.linspace(100.0, 90.0, 500), "close": np.linspace(100.0, 90.0, 500)})
     indices = np.arange(0, 400, 1)
     probabilities = np.full(len(indices), 0.5)
     result = _select_validation_threshold(frame, indices, probabilities,
@@ -78,7 +78,7 @@ def test_validation_threshold_selection_fails_closed_when_no_candidate_passes():
 
 def test_validation_threshold_selection_records_candidates_without_test_input():
     from neurogram.training import _select_validation_threshold
-    frame = pd.DataFrame({"close": np.linspace(100.0, 130.0, 500)})
+    frame = pd.DataFrame({"open": np.linspace(100.0, 130.0, 500), "close": np.linspace(100.0, 130.0, 500)})
     indices = np.arange(0, 400, 1)
     probabilities = np.full(len(indices), 0.9)
     result = _select_validation_threshold(frame, indices, probabilities,
@@ -204,13 +204,14 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
     y = np.where(x_raw[:, 0] > 0, 1.0, 0.0)
     y[::7] = np.nan
     closes = 100 * np.cumprod(1 + rng.normal(0, 0.002, size=rows))
+    opens = closes * (1 + rng.normal(0, 0.0005, size=rows))
     cfg = {"training": {
         "walk_forward_splits": 3, "walk_forward_min_train_fraction": 0.4,
         "seed": 11, "batch_size": 32, "epochs": 2, "patience": 1,
         "hidden_size": 8, "learning_rate": 0.001,
     }, "evaluation": {"probability_threshold": 0.60}}
     result = _run_walk_forward_research(
-        x_raw, y, closes, train_end=360, seq_len=12, horizon=2,
+        x_raw, y, opens, closes, train_end=360, seq_len=12, horizon=2,
         cfg=cfg, fee=0.0005, slippage=0.0002,
         feature_names=["core_a", "core_b", "mtf_1H_return_1", "mtf_1H_rsi_6",
                        "mtf_4H_return_1"])
@@ -276,6 +277,7 @@ def test_model_complexity_comparison_uses_only_base_features_and_fixed_folds():
     y = rng.integers(0, 2, size=rows).astype(float)
     y[::9] = np.nan
     closes = 100 * np.cumprod(1 + rng.normal(0, 0.002, size=rows))
+    opens = closes * (1 + rng.normal(0, 0.0005, size=rows))
     cfg = {
         "training": {
             "hidden_size": 8, "model_dropout": 0.2, "weight_decay": 0.01,
@@ -287,7 +289,7 @@ def test_model_complexity_comparison_uses_only_base_features_and_fixed_folds():
         "evaluation": {"probability_threshold": 0.60},
     }
     result = _run_model_complexity_comparison(
-        features, y, closes, train_end=210, seq_len=12, horizon=2,
+        features, y, opens, closes, train_end=210, seq_len=12, horizon=2,
         cfg=cfg, fee=0.0005, slippage=0.0002,
     )
     assert result["status"] == "completed"
@@ -370,3 +372,16 @@ def test_compact_candidate_export_requires_multiple_walk_forward_folds(tmp_path)
             complexity_comparison={"variants": {"compact_gru_16": {"fold_count": 1, "folds": []}}},
             output_dir=tmp_path,
         )
+
+
+
+def test_paper_metrics_enters_at_next_candle_open_not_signal_close():
+    frame = pd.DataFrame({
+        "open": [100.0, 110.0, 111.0],
+        "close": [100.0, 105.0, 112.0],
+    })
+    result = _paper_metrics(frame, np.array([0]), np.array([0.9]),
+                            0.6, 0.0, 0.0, 1)
+    assert result["trades"] == 1
+    assert np.isclose(result["net_return"], 105.0 / 110.0 - 1.0)
+    assert result["execution_model"] == "next_bar_open_to_horizon_close"

@@ -61,3 +61,18 @@ The classification report now includes proper probability scores and a fixed-bin
 - Calibration-bin records: bin boundaries, sample count, mean predicted probability, and observed positive rate.
 
 These are descriptive diagnostics only. They do not optimize the decision threshold, alter model weights, or authorize model promotion. Calibration bins with very few observations are noisy and must be interpreted alongside their counts and fold-by-fold results. Never calculate or tune calibration on the retired historical holdout; use only the already-defined chronological validation folds and later prospective paper-forward observations. The same metrics are emitted for GRU and logistic-baseline classification reports so probability quality can be compared on the same labeled samples.
+
+
+## Execution-price realism correction (2026-12-26)
+
+The feature-variant and model-complexity paper metrics must model a decision made
+after the signal candle has closed. The executable entry is therefore the next
+15m candle open, and the fixed-horizon exit is the close of the target candle.
+The metric records this execution model explicitly. This is distinct from the
+close-to-close label used to train the classifier: the label remains unchanged,
+while paper returns include the next-open gap and realistic entry price. Do not
+compare new next-open metrics directly with older close-to-close paper metrics
+as if they were measured under the same execution assumptions.
+
+This correction is diagnostic only. It does not change model weights, candidate
+selection, inference behavior, forecasts, or order permissions.
