@@ -4,7 +4,7 @@
   tg?.expand();
   const $ = (id) => document.getElementById(id);
 
-  function callEndpoint(name) {
+  function callEndpoint(name, args = {}) {
     return new Promise((resolve, reject) => {
       if (typeof tg?.Serverless?.call !== 'function') {
         const error = new Error('Для загрузки данных откройте Mini App через Telegram. Прямая ссылка показывает только оболочку приложения.');
@@ -12,7 +12,7 @@
         reject(error);
         return;
       }
-      tg.Serverless.call(name, {}, (error, result) => {
+      tg.Serverless.call(name, args, (error, result) => {
         if (error) {
           const failure = new Error(error.message || 'Ошибка TGCloud endpoint');
           failure.code = error.code || error.status || null;
@@ -28,6 +28,7 @@
     $('last-candle').textContent = '—';
     $('observation-age').textContent = '—';
     $('cycle-write').textContent = 'Данные защищены';
+    $('export-oi').disabled = true;
     $('signal').textContent = 'Отключены · режим наблюдения';
     $('health').textContent = 'Нет Telegram initData';
     $('collection').textContent = 'Доступно в Telegram';
@@ -150,6 +151,46 @@
     }
   }
 
+  async function exportOpenInterestDataset() {
+    const button = $('export-oi');
+    button.disabled = true;
+    button.textContent = 'Проверяем выравнивание OI…';
+    $('oi-dataset-status').textContent = 'Проверяем целостность истории GRAMUSDT 15m…';
+    try {
+      const result = await callEndpoint('getOpenInterestResearchDataset', { includeCsv: true });
+      const status = [
+        `Совпадений по времени открытия: ${result.exactOpenTimeMatches ?? 0}`,
+        `Максимальный непрерывный участок: ${result.longestContiguousRows ?? 0} / ${result.requiredContiguousRows ?? 3000}`,
+        `Ревизий OI: ${result.openInterestRevisionRows ?? 0}`,
+      ].join(' · ');
+      if (!result.ready || !result.csv) {
+        const reason = result.alignment === 'oi_matches_candle_close_time_review_required'
+          ? 'Временные метки OI похожи на время закрытия свечи, а не открытия. Автоматический сдвиг запрещён; сначала нужно подтвердить семантику временных меток.'
+          : result.alignment === 'ambiguous_timestamp_alignment'
+            ? 'Семантика временных меток неоднозначна; выгрузка заблокирована до проверки.'
+            : 'Нужны 3 000 последовательных точек без пропусков и с точным совпадением временных меток.';
+        $('oi-dataset-status').textContent = `${status}. ${reason}`;
+        return;
+      }
+      const blob = new Blob([result.csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'gramusdt_15m_with_oi.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      $('oi-dataset-status').textContent = `Датасет выгружен: ${result.exportedRows} строк, ${result.startOpenTime} — ${result.endOpenTime}. ${status}`;
+    } catch (error) {
+      $('oi-dataset-status').textContent = `Не удалось проверить/выгрузить датасет: ${error.message}`;
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Проверить и выгрузить датасет OI';
+    }
+  }
+
   $('refresh').addEventListener('click', refresh);
+  $('export-oi').addEventListener('click', exportOpenInterestDataset);
   refresh();
 })();
