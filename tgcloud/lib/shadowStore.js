@@ -83,28 +83,32 @@ export async function persistMarkPriceCandles(candles, retrievedAt = new Date())
     });
   }
 
-  if (!rowsToInsert.length) return 0;
-  try {
-    await db.insert(markPriceCandles).values(rowsToInsert).run();
-    return rowsToInsert.length;
-  } catch (error) {
-    const raced = await db.select().from(markPriceCandles)
-      .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
-      .all();
-    const racedById = new Map(raced.map((row) => [row.markPriceCandleId, row]));
-    const missing = [];
-    for (const row of rowsToInsert) {
-      const prior = racedById.get(row.markPriceCandleId);
-      if (prior && prior.sourceHash !== row.sourceHash) {
-        throw new Error(`Immutable OKX mark-price candle changed: ${row.markPriceCandleId}`);
+  let inserted = 0;
+  for (let offset = 0; offset < rowsToInsert.length; offset += 40) {
+    const batch = rowsToInsert.slice(offset, offset + 40);
+    try {
+      await db.insert(markPriceCandles).values(batch).run();
+      inserted += batch.length;
+    } catch (error) {
+      const raced = await db.select().from(markPriceCandles)
+        .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
+        .all();
+      const racedById = new Map(raced.map((row) => [row.markPriceCandleId, row]));
+      const missing = [];
+      for (const row of batch) {
+        const prior = racedById.get(row.markPriceCandleId);
+        if (prior && prior.sourceHash !== row.sourceHash) {
+          throw new Error(`Immutable OKX mark-price candle changed: ${row.markPriceCandleId}`);
+        }
+        if (!prior) missing.push(row);
       }
-      if (!prior) missing.push(row);
+      if (missing.length) {
+        await db.insert(markPriceCandles).values(missing).run();
+        inserted += missing.length;
+      }
     }
-    if (missing.length) {
-      await db.insert(markPriceCandles).values(missing).run();
-    }
-    return missing.length;
   }
+  return inserted;
 }
 
 export async function persistFundingRates(rates, retrievedAt = new Date()) {
@@ -142,28 +146,32 @@ export async function persistFundingRates(rates, retrievedAt = new Date()) {
     });
   }
 
-  if (!rowsToInsert.length) return 0;
-  try {
-    await db.insert(fundingRates).values(rowsToInsert).run();
-    return rowsToInsert.length;
-  } catch (error) {
-    const raced = await db.select().from(fundingRates)
-      .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
-      .all();
-    const racedById = new Map(raced.map((row) => [row.fundingId, row]));
-    const missing = [];
-    for (const row of rowsToInsert) {
-      const prior = racedById.get(row.fundingId);
-      if (prior && prior.sourceHash !== row.sourceHash) {
-        throw new Error(`Immutable OKX funding record changed: ${row.fundingId}`);
+  let inserted = 0;
+  for (let offset = 0; offset < rowsToInsert.length; offset += 40) {
+    const batch = rowsToInsert.slice(offset, offset + 40);
+    try {
+      await db.insert(fundingRates).values(batch).run();
+      inserted += batch.length;
+    } catch (error) {
+      const raced = await db.select().from(fundingRates)
+        .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
+        .all();
+      const racedById = new Map(raced.map((row) => [row.fundingId, row]));
+      const missing = [];
+      for (const row of batch) {
+        const prior = racedById.get(row.fundingId);
+        if (prior && prior.sourceHash !== row.sourceHash) {
+          throw new Error(`Immutable OKX funding record changed: ${row.fundingId}`);
+        }
+        if (!prior) missing.push(row);
       }
-      if (!prior) missing.push(row);
+      if (missing.length) {
+        await db.insert(fundingRates).values(missing).run();
+        inserted += missing.length;
+      }
     }
-    if (missing.length) {
-      await db.insert(fundingRates).values(missing).run();
-    }
-    return missing.length;
   }
+  return inserted;
 }
 
 export async function persistInferenceObservation({
