@@ -120,7 +120,7 @@ def _paper_metrics(
     next_entry = 0
     margin = UNCERTAINTY_MARGIN_FRACTION * reward_scale
     for idx, probs in zip(indices, probabilities):
-        if idx < next_entry or idx + HORIZON_BARS >= len(close):
+        if idx < next_entry or idx + HORIZON_BARS >= len(realized_gross_returns):
             continue
         p_down, p_flat, p_up = (float(probs[0]), float(probs[1]), float(probs[2]))
         direction = 1 if p_up >= p_down else -1
@@ -137,7 +137,6 @@ def _paper_metrics(
             take_trade = directional_probability >= threshold and directional_probability > p_flat
         if not take_trade:
             continue
-        entry = open_[idx + 1]
         gross = direction * float(realized_gross_returns[idx])
         net = gross - ROUND_TRIP_COST
         trades.append(float(net))
@@ -179,7 +178,6 @@ def _folds(train_end: int, n: int, horizon: int) -> list[dict]:
 def _fit_fold(
     x: np.ndarray,
     y: np.ndarray,
-    frame: pd.DataFrame,
     train_idx: np.ndarray,
     validation_idx: np.ndarray,
     train_reward: np.ndarray,
@@ -209,10 +207,10 @@ def _fit_fold(
             str(label): float(np.mean(y[validation_idx] == label)) for label in (-1, 0, 1)
         },
         "fixed_threshold": _paper_metrics(
-            validation_idx, probabilities, reward_scale, threshold, False, reward
+            validation_idx, probabilities, reward_scale, threshold, False, train_reward
         ),
         "cost_aware": _paper_metrics(
-            validation_idx, probabilities, reward_scale, threshold, True, reward
+            validation_idx, probabilities, reward_scale, threshold, True, train_reward
         ),
         "training_reward_scale": reward_scale,
         "training_rows": int(len(train_idx)),
@@ -280,7 +278,7 @@ def run_triple_barrier_cost_study(
             fold_results.append({
                 "fold": fold["fold"],
                 **_fit_fold(
-                    x, y, frame, train_idx, validation_idx, reward,
+                    x, y, train_idx, validation_idx, reward,
                     PROBABILITY_THRESHOLD,
                 ),
             })
