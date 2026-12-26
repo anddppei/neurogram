@@ -43,11 +43,14 @@ side). Trades are non-overlapping over the four-bar horizon.
 
 ## Running
 
-The workflow is manual:
+The workflow can be started manually from
 
 `Actions → GRAMUSDT Triple Barrier and Cost-Aware Paper Study → Run workflow`
 
-It downloads closed OKX GRAMUSDT 15m candles, runs
+It also runs when the isolated study module or this workflow file is changed on
+`main`. This path-scoped trigger makes the first post-merge run automatic,
+without retraining on unrelated commits. It downloads closed OKX GRAMUSDT 15m
+candles, runs
 `neurogram triple-barrier-study`, and uploads JSON reports for 90 days.
 
 ## Interpretation
