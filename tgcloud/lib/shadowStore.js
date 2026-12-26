@@ -56,7 +56,7 @@ export async function persistMarkPriceCandles(candles, retrievedAt = new Date())
     .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
     .all();
   const byId = new Map(existing.map((row) => [row.markPriceCandleId, row]));
-  let inserted = 0;
+  const rowsToInsert = [];
 
   for (const candle of candles) {
     const prior = byId.get(candle.markPriceCandleId);
@@ -66,30 +66,38 @@ export async function persistMarkPriceCandles(candles, retrievedAt = new Date())
       }
       continue;
     }
-    try {
-      await db.insert(markPriceCandles).values({
-        markPriceCandleId: candle.markPriceCandleId,
-        symbol: candle.symbol,
-        instrument: candle.instrument,
-        interval: candle.interval,
-        openTime: candle.openTime,
-        closeTime: candle.closeTime,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close,
-        sourceHash: candle.sourceHash,
-        rawPayload: candle.rawPayload,
-        retrievedAt,
-      }).run();
-      inserted += 1;
-    } catch (error) {
-      const raced = await db.select().from(markPriceCandles)
-        .where(eq(markPriceCandles.markPriceCandleId, candle.markPriceCandleId)).get();
-      if (!raced || raced.sourceHash !== candle.sourceHash) throw error;
-    }
+    rowsToInsert.push({
+      markPriceCandleId: candle.markPriceCandleId,
+      symbol: candle.symbol,
+      instrument: candle.instrument,
+      interval: candle.interval,
+      openTime: candle.openTime,
+      closeTime: candle.closeTime,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      sourceHash: candle.sourceHash,
+      rawPayload: candle.rawPayload,
+      retrievedAt,
+    });
   }
-  return inserted;
+
+  if (!rowsToInsert.length) return 0;
+  try {
+    await db.insert(markPriceCandles).values(rowsToInsert).run();
+    return rowsToInsert.length;
+  } catch (error) {
+    const raced = await db.select().from(markPriceCandles)
+      .where(and(gte(markPriceCandles.openTime, first), lte(markPriceCandles.openTime, last)))
+      .all();
+    const racedById = new Map(raced.map((row) => [row.markPriceCandleId, row]));
+    for (const row of rowsToInsert) {
+      const prior = racedById.get(row.markPriceCandleId);
+      if (!prior || prior.sourceHash !== row.sourceHash) throw error;
+    }
+    return 0;
+  }
 }
 
 export async function persistFundingRates(rates, retrievedAt = new Date()) {
@@ -100,7 +108,7 @@ export async function persistFundingRates(rates, retrievedAt = new Date()) {
     .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
     .all();
   const byId = new Map(existing.map((row) => [row.fundingId, row]));
-  let inserted = 0;
+  const rowsToInsert = [];
 
   for (const rate of rates) {
     const prior = byId.get(rate.fundingId);
@@ -112,28 +120,36 @@ export async function persistFundingRates(rates, retrievedAt = new Date()) {
       }
       continue;
     }
-    try {
-      await db.insert(fundingRates).values({
-        fundingId: rate.fundingId,
-        symbol: rate.symbol,
-        instrument: rate.instrument,
-        fundingTime: rate.fundingTime,
-        realizedRate: rate.realizedRate,
-        fundingRate: rate.fundingRate,
-        method: rate.method,
-        formulaType: rate.formulaType,
-        sourceHash: rate.sourceHash,
-        rawPayload: rate.rawPayload,
-        retrievedAt,
-      }).run();
-      inserted += 1;
-    } catch (error) {
-      const raced = await db.select().from(fundingRates)
-        .where(eq(fundingRates.fundingId, rate.fundingId)).get();
-      if (!raced || raced.sourceHash !== rate.sourceHash) throw error;
-    }
+    rowsToInsert.push({
+      fundingId: rate.fundingId,
+      symbol: rate.symbol,
+      instrument: rate.instrument,
+      fundingTime: rate.fundingTime,
+      realizedRate: rate.realizedRate,
+      fundingRate: rate.fundingRate,
+      method: rate.method,
+      formulaType: rate.formulaType,
+      sourceHash: rate.sourceHash,
+      rawPayload: rate.rawPayload,
+      retrievedAt,
+    });
   }
-  return inserted;
+
+  if (!rowsToInsert.length) return 0;
+  try {
+    await db.insert(fundingRates).values(rowsToInsert).run();
+    return rowsToInsert.length;
+  } catch (error) {
+    const raced = await db.select().from(fundingRates)
+      .where(and(gte(fundingRates.fundingTime, first), lte(fundingRates.fundingTime, last)))
+      .all();
+    const racedById = new Map(raced.map((row) => [row.fundingId, row]));
+    for (const row of rowsToInsert) {
+      const prior = racedById.get(row.fundingId);
+      if (!prior || prior.sourceHash !== row.sourceHash) throw error;
+    }
+    return 0;
+  }
 }
 
 export async function persistInferenceObservation({
