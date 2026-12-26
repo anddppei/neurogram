@@ -25,7 +25,7 @@ The workflow verifies the paired snapshot hashes and identity, then excludes the
 Two complementary views are reported:
 
 1. Event study: next-hour GRAM return distribution after BTC stress vs calm observations.
-2. Non-overlapping hourly paper diagnostic: compare an always-long GRAM exposure with the same fixed schedule gated by BTC stress. Entry decisions occur every four 15m bars; round-trip fee and slippage assumptions come from the project config.
+2. Non-overlapping hourly paper diagnostic: compare an always-long GRAM exposure with the same fixed schedule gated by BTC stress. Signals are computed after a closed BTC candle; GRAM entry is at the next 15m candle open and exit is at the close four bars after the decision candle. Decisions occur every four 15m bars; round-trip fee and slippage assumptions come from the project config.
 
 Three chronological diagnostic folds are reported. Because these folds remain inside the original first 70% training partition and the hourly positions are a deliberately simple diagnostic, they are not independent out-of-sample proof or a GRU signal backtest.
 
