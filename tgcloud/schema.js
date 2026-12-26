@@ -167,3 +167,30 @@ export const openInterestRecoveryState = table('open_interest_recovery_state', {
   byStatusUpdated: index('idx_open_interest_recovery_status_updated').on(t.status, t.updatedAt),
   bySymbolInterval: index('idx_open_interest_recovery_symbol_interval').on(t.symbol, t.interval),
 }));
+
+
+
+export const fundingRateSnapshots = table('funding_rate_snapshots', {
+  snapshotId: text('snapshot_id').primaryKey(),
+  symbol: text('symbol').notNull(),
+  instrument: text('instrument').notNull(),
+  observedAt: text('observed_at').notNull(),
+  fundingTime: text('funding_time').notNull(),
+  nextFundingTime: text('next_funding_time').notNull(),
+  fundingIntervalMs: integer('funding_interval_ms').notNull(),
+  fundingRate: real('funding_rate').notNull(),
+  settFundingRate: real('sett_funding_rate'),
+  settState: text('sett_state').notNull(),
+  premium: real('premium'),
+  minFundingRate: real('min_funding_rate'),
+  maxFundingRate: real('max_funding_rate'),
+  method: text('method').notNull(),
+  formulaType: text('formula_type').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  rawPayload: json('raw_payload').notNull(),
+  retrievedAt: integer('retrieved_at', { mode: 'timestamp' }).notNull(),
+}, (t) => ({
+  byObservedAt: index('idx_funding_rate_snapshots_observed_at').on(t.observedAt),
+  byFundingTime: index('idx_funding_rate_snapshots_funding_time').on(t.fundingTime),
+  byInstrument: index('idx_funding_rate_snapshots_instrument').on(t.instrument, t.observedAt),
+}));
