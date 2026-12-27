@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { validateCandleRecoveryPage } from '../tgcloud/lib/candleRecovery.js';
 
 const BAR_MS = 15 * 60 * 1000;
@@ -51,4 +52,15 @@ test('recovery rejects invalid cursors and a page crossing target without target
     ),
     /crossed the target/,
   );
+});
+
+
+test('stalled candle recovery is retried after a one-hour cooldown', async () => {
+  const source = await readFile(new URL('../tgcloud/lib/shadowStore.js', import.meta.url), 'utf8');
+  assert.match(source, /export async function getNextCandleRecovery\(now = new Date\(\)\)/);
+  assert.match(source, /eq\(candleRecoveryState\.status, 'pending'\)/);
+  assert.match(source, /const retryBefore = new Date\(now\.getTime\(\) - 60 \* 60 \* 1000\)/);
+  assert.match(source, /eq\(candleRecoveryState\.status, 'stalled'\)/);
+  assert.match(source, /lte\(candleRecoveryState\.updatedAt, retryBefore\)/);
+  assert.match(source, /preserving the cursor/);
 });
