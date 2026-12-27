@@ -1,11 +1,14 @@
-import { fetch } from 'sdk';
+import { db, fetch } from 'sdk';
+import { and, eq, gte, lte } from 'sdk/db';
+import { fundingRateSnapshots } from '../schema.js';
 import { fetchFundingRateHistory } from '../lib/okx.js';
+import { auditFundingSettlementCoverage } from '../lib/fundingSettlementAudit.js';
 import { persistFundingRates } from '../lib/shadowStore.js';
 
 /**
  * Daily bounded backfill of the available OKX realized funding history.
- * The frequent collector remains intentionally small; this separate task
- * fills older records without increasing every 15-minute collection run.
+ * Also compares settled snapshots with realized settlements; no fixed cadence
+ * is assumed because OKX can adjust an instrument's settlement interval.
  */
 export default async function gramFundingHistoryBackfillTask() {
   const startedAt = new Date();
@@ -16,6 +19,14 @@ export default async function gramFundingHistoryBackfillTask() {
     nowMs: startedAt.getTime(),
   });
   const inserted = await persistFundingRates(rates, new Date());
+  const snapshots = await db.select().from(fundingRateSnapshots)
+    .where(and(
+      eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
+      gte(fundingRateSnapshots.fundingTime, rates[0].fundingTime),
+      lte(fundingRateSnapshots.fundingTime, rates[rates.length - 1].fundingTime),
+    ))
+    .all();
+  const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots);
   return {
     status: 'success',
     symbol: 'GRAMUSDT',
@@ -27,6 +38,7 @@ export default async function gramFundingHistoryBackfillTask() {
     fundingCoverageStart: rates[0]?.fundingTime ?? null,
     fundingCoverageEnd: rates[rates.length - 1]?.fundingTime ?? null,
     fundingHistoryWindowLimited: rates.historyWindowLimited,
+    fundingSettlementAudit,
     collectedAt: startedAt.toISOString(),
     forecastCreation: 'disabled',
     realOrdersEnabled: false,
