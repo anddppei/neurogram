@@ -1,0 +1,110 @@
+/**
+ * Compare OKX realized funding settlements with the separately sampled current
+ * funding endpoint. No fixed cadence is assumed: OKX may change settlement
+ * intervals for individual perpetual swaps.
+ */
+function timestampMs(value, explicitMs) {
+  const ms = explicitMs ?? Date.parse(value);
+  return Number.isSafeInteger(ms) && ms > 0 ? ms : null;
+}
+
+export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10 } = {}) {
+  if (!Array.isArray(settlements) || !Array.isArray(snapshots)) {
+    throw new TypeError('settlements and snapshots must be arrays');
+  }
+  if (!Number.isFinite(rateTolerance) || rateTolerance < 0) {
+    throw new RangeError('rateTolerance must be a non-negative finite number');
+  }
+
+  const ordered = settlements.map((row) => {
+    const timeMs = timestampMs(row?.fundingTime, row?.fundingTimeMs);
+    const realizedRate = Number(row?.realizedRate);
+    if (timeMs === null || !Number.isFinite(realizedRate)) {
+      throw new Error('invalid realized funding settlement supplied to audit');
+    }
+    return { timeMs, realizedRate };
+  }).sort((a, b) => a.timeMs - b.timeMs);
+
+  const duplicateSettlementTimes = [];
+  const unique = [];
+  for (const row of ordered) {
+    const prior = unique[unique.length - 1];
+    if (prior?.timeMs === row.timeMs) {
+      duplicateSettlementTimes.push(row.timeMs);
+      if (Math.abs(prior.realizedRate - row.realizedRate) > rateTolerance) {
+        throw new Error('conflicting realized funding rates share one settlement timestamp');
+      }
+      continue;
+    }
+    unique.push(row);
+  }
+
+  const intervals = [];
+  for (let i = 1; i < unique.length; i += 1) {
+    intervals.push(unique[i].timeMs - unique[i - 1].timeMs);
+  }
+  const intervalCounts = new Map();
+  for (const intervalMs of intervals) {
+    intervalCounts.set(intervalMs, (intervalCounts.get(intervalMs) ?? 0) + 1);
+  }
+
+  const settledSnapshots = new Map();
+  let processingSnapshotCount = 0;
+  for (const row of snapshots) {
+    if (row?.settState === 'processing') {
+      processingSnapshotCount += 1;
+      continue;
+    }
+    if (row?.settState !== 'settled') continue;
+    const timeMs = timestampMs(row.fundingTime);
+    const settledRate = row.settFundingRate === null || row.settFundingRate === undefined
+      ? NaN
+      : Number(row.settFundingRate);
+    if (timeMs === null || !Number.isFinite(settledRate)) continue;
+    const list = settledSnapshots.get(timeMs) ?? [];
+    list.push({ settledRate, observedAt: row.observedAt ?? '' });
+    settledSnapshots.set(timeMs, list);
+  }
+
+  let settlementsWithSnapshot = 0;
+  let snapshotRateMismatchCount = 0;
+  const missingSnapshotFundingTimes = [];
+  const mismatchedSnapshotFundingTimes = [];
+  for (const settlement of unique) {
+    const matches = settledSnapshots.get(settlement.timeMs) ?? [];
+    if (!matches.length) {
+      missingSnapshotFundingTimes.push(new Date(settlement.timeMs).toISOString());
+      continue;
+    }
+    settlementsWithSnapshot += 1;
+    if (matches.some((snapshot) => Math.abs(snapshot.settledRate - settlement.realizedRate) > rateTolerance)) {
+      snapshotRateMismatchCount += 1;
+      mismatchedSnapshotFundingTimes.push(new Date(settlement.timeMs).toISOString());
+    }
+  }
+
+  const observedIntervalsMs = [...intervalCounts.keys()].sort((a, b) => a - b);
+  return {
+    settlementCount: unique.length,
+    duplicateSettlementCount: duplicateSettlementTimes.length,
+    intervalCount: intervals.length,
+    observedIntervalsMs,
+    intervalCounts: Object.fromEntries([...intervalCounts.entries()].sort((a, b) => a[0] - b[0])),
+    minIntervalMs: intervals.length ? Math.min(...intervals) : null,
+    maxIntervalMs: intervals.length ? Math.max(...intervals) : null,
+    snapshotCount: snapshots.length,
+    settledSnapshotCount: snapshots.filter((row) => row?.settState === 'settled').length,
+    processingSnapshotCount,
+    settlementsWithSnapshot,
+    missingSnapshotCount: missingSnapshotFundingTimes.length,
+    missingSnapshotFundingTimes,
+    snapshotRateMismatchCount,
+    mismatchedSnapshotFundingTimes,
+    snapshotCoverageComplete: unique.length > 0
+      && missingSnapshotFundingTimes.length === 0
+      && snapshotRateMismatchCount === 0
+      && duplicateSettlementTimes.length === 0,
+    cadenceAssumption: 'none; observed settlement intervals are reported without enforcing a fixed schedule',
+    fundingPnlEnabled: false,
+  };
+}
