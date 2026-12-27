@@ -18,7 +18,10 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
 
   const ordered = settlements.map((row) => {
     const timeMs = timestampMs(row?.fundingTime, row?.fundingTimeMs);
-    const realizedRate = Number(row?.realizedRate);
+    const rawRate = row?.realizedRate;
+    const realizedRate = rawRate === null || rawRate === undefined || rawRate === ''
+      ? NaN
+      : Number(rawRate);
     if (timeMs === null || !Number.isFinite(realizedRate)) {
       throw new Error('invalid realized funding settlement supplied to audit');
     }
