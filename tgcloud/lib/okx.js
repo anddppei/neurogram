@@ -182,6 +182,7 @@ export async function fetchFundingRateHistory({
   let after = null;
   let pagesFetched = 0;
   let duplicateFundingRecordCount = 0;
+  const seenFundingTimes = new Set();
 
   for (let page = 0; page < maxPages; page++) {
     const cursor = after === null ? '' : `&after=${after}`;
