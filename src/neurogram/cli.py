@@ -10,6 +10,7 @@ from .btc_context import create_btc_context_snapshot
 from .btc_experiment import run_btc_context_comparison
 from .btc_regime import run_btc_regime_study
 from .label_study import run_triple_barrier_cost_study
+from .ternary_gru import run_ternary_gru_study
 from .tree_benchmark import run_tree_model_benchmark
 from .candle_ablation import run_candle_structure_ablation
 from .open_interest_volatility import run_open_interest_volatility_study
@@ -64,6 +65,13 @@ def main():
     )
     label_study.add_argument("--data", default="data/gramusdt_15m.csv")
     label_study.add_argument("--output", default="artifacts/triple-barrier-cost-study")
+    ternary_study = sub.add_parser(
+        "ternary-gru-study",
+        help="Compare three-class GRU16 and multinomial logistic with explicit abstention",
+    )
+    ternary_study.add_argument("--data", default="data/gramusdt_15m.csv")
+    ternary_study.add_argument("--output", default="artifacts/ternary-gru-study")
+    ternary_study.add_argument("--seed", type=int, default=42)
     tree_benchmark = sub.add_parser(
         "tree-model-benchmark",
         help="Compare fixed XGBoost and CatBoost models against logistic regression on GRAMUSDT",
@@ -140,6 +148,13 @@ def main():
         result = run_triple_barrier_cost_study(
             data_path=args.data,
             output_dir=args.output,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "ternary-gru-study":
+        result = run_ternary_gru_study(
+            data_path=args.data,
+            output_dir=args.output,
+            seed=args.seed,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "tree-model-benchmark":
