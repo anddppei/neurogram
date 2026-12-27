@@ -182,6 +182,7 @@ export async function fetchFundingRateHistory({
   let after = null;
   let pagesFetched = 0;
   let duplicateFundingRecordCount = 0;
+  let paginationOverlapCount = 0;
   const seenFundingTimes = new Set();
 
   for (let page = 0; page < maxPages; page++) {
@@ -197,6 +198,7 @@ export async function fetchFundingRateHistory({
     if (!payload.data.length) break;
 
     let oldestOnPage = Number.POSITIVE_INFINITY;
+    const pageFundingTimes = new Set();
     for (const row of payload.data) {
       if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
       const fundingTimeMs = Number(row.fundingTime);
@@ -248,6 +250,7 @@ export async function fetchFundingRateHistory({
   if (!rates.length) throw new Error('OKX returned no settled GRAMUSDT funding records');
   rates.pagesFetched = pagesFetched;
   rates.duplicateFundingRecordCount = duplicateFundingRecordCount;
+  rates.paginationOverlapCount = paginationOverlapCount;
   rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
   return rates;
 }
