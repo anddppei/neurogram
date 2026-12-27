@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+test('daily funding history backfill is scheduled separately from frequent collection', async () => {
+  const config = JSON.parse(await readFile(new URL('../tgcloud.jsonc', import.meta.url), 'utf8'));
+  assert.deepEqual(config.schedules['gramusdt-funding-history-backfill'], {
+    task: 'gramFundingHistoryBackfill',
+    cron: '7 2 * * *',
+  });
+  assert.deepEqual(config.schedules['gramusdt-funding-collection'], {
+    task: 'gramFundingResearch',
+    cron: '3,18,33,48 * * * *',
+  });
+});
+
+test('daily backfill requests bounded full available history and persists idempotently', async () => {
+  const source = await readFile(
+    new URL('../tgcloud/tasks/gramFundingHistoryBackfill.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /limit:\s*400/);
+  assert.match(source, /maxPages:\s*10/);
+  assert.match(source, /persistFundingRates\(rates/);
+  assert.match(source, /realOrdersEnabled:\s*false/);
+  assert.match(source, /forecastCreation:\s*'disabled'/);
+});
