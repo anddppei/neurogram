@@ -109,8 +109,8 @@ def test_walk_forward_robustness_requires_repeated_after_cost_success():
     weak["folds"][0]["gru"]["paper_fixed_threshold"]["net_return"] = -0.01
     weak["folds"][1]["gru"]["paper_fixed_threshold"]["profit_factor"] = 0.9
     result = _evaluate_walk_forward_robustness(weak)
-    assert result["status"] == "passed"
-    assert result["passing_folds"] == 1 + 0 + 1
+    assert result["status"] == "blocked"
+    assert result["passing_folds"] == 1
 
 
 def test_walk_forward_robustness_fails_closed_on_insufficient_or_weak_folds():
