@@ -68,3 +68,24 @@ test('funding history rejects records for another instrument', async () => {
     /unexpected instrument/,
   );
 });
+
+test('funding history counts duplicate rows within a page and rejects conflicting duplicates', async () => {
+  const nowMs = 1_800_000_000_000;
+  const item = record(nowMs - 3_600_000, '0.001');
+  const rates = await fetchFundingRateHistory({
+    nowMs,
+    limit: 2,
+    fetchImpl: async () => response([item, { ...item }]),
+  });
+  assert.equal(rates.length, 1);
+  assert.equal(rates.duplicateFundingRecordCount, 1);
+
+  await assert.rejects(
+    fetchFundingRateHistory({
+      nowMs,
+      limit: 2,
+      fetchImpl: async () => response([item, record(nowMs - 3_600_000, '0.009')]),
+    }),
+    /conflicting realized funding records/,
+  );
+});
