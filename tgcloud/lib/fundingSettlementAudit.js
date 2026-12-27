@@ -8,7 +8,7 @@ function timestampMs(value, explicitMs) {
   return Number.isSafeInteger(ms) && ms > 0 ? ms : null;
 }
 
-export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10, snapshotCoverageStartMs = null, sourceDuplicateSettlementCount = 0 } = {}) {
+export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10, snapshotCoverageStartMs = null, sourceDuplicateSettlementCount = 0, sourcePaginationOverlapCount = 0 } = {}) {
   if (!Array.isArray(settlements) || !Array.isArray(snapshots)) {
     throw new TypeError('settlements and snapshots must be arrays');
   }
@@ -17,6 +17,9 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
   }
   if (!Number.isSafeInteger(sourceDuplicateSettlementCount) || sourceDuplicateSettlementCount < 0) {
     throw new RangeError('sourceDuplicateSettlementCount must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(sourcePaginationOverlapCount) || sourcePaginationOverlapCount < 0) {
+    throw new RangeError('sourcePaginationOverlapCount must be a non-negative safe integer');
   }
 
   const ordered = settlements.map((row) => {
@@ -140,6 +143,7 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
     settlementCount: unique.length,
     duplicateSettlementCount: duplicateSettlementTimes.length + sourceDuplicateSettlementCount,
     sourceDuplicateSettlementCount,
+    sourcePaginationOverlapCount,
     snapshotCoverageStart: coverageStartMs === null ? null : new Date(coverageStartMs).toISOString(),
     snapshotCoverageAvailable: coverageStartMs !== null,
     eligibleSettlementCount: eligibleSettlements.length,
