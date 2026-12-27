@@ -105,7 +105,8 @@ test('funding history counts identical duplicates across page boundaries', async
     fetchImpl: async () => response(pages[page++]),
   });
   assert.equal(rates.length, 3);
-  assert.equal(rates.duplicateFundingRecordCount, 1);
+  assert.equal(rates.duplicateFundingRecordCount, 0);
+  assert.equal(rates.paginationOverlapCount, 1);
   assert.equal(rates.pagesFetched, 3);
 });
 
