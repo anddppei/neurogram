@@ -67,22 +67,55 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
     ? []
     : unique.filter((row) => row.timeMs >= coverageStartMs);
 
+  // OKX documents settFundingRate as the previous settlement when
+  // settState=settled, while fundingTime identifies the upcoming settlement.
+  // Map it only through a recorded pre-settlement snapshot whose
+  // nextFundingTime equals the current snapshot's fundingTime.
+  const orderedSnapshots = [...snapshots].sort((a, b) => {
+    const left = Date.parse(a?.observedAt);
+    const right = Date.parse(b?.observedAt);
+    return (Number.isFinite(left) ? left : 0) - (Number.isFinite(right) ? right : 0);
+  });
   const settledSnapshots = new Map();
   let processingSnapshotCount = 0;
-  for (const row of snapshots) {
+  let mappedSettledSnapshotCount = 0;
+  let unmappedSettledSnapshotCount = 0;
+  for (const row of orderedSnapshots) {
     if (row?.settState === 'processing') {
       processingSnapshotCount += 1;
       continue;
     }
     if (row?.settState !== 'settled') continue;
-    const timeMs = timestampMs(row.fundingTime);
-    const settledRate = row.settFundingRate === null || row.settFundingRate === undefined
+    const currentFundingTimeMs = timestampMs(row.fundingTime);
+    const observedAtMs = timestampMs(row.observedAt);
+    const settledRate = row.settFundingRate === null || row.settFundingRate === undefined || row.settFundingRate === ''
       ? NaN
       : Number(row.settFundingRate);
-    if (timeMs === null || !Number.isFinite(settledRate)) continue;
-    const list = settledSnapshots.get(timeMs) ?? [];
+    if (currentFundingTimeMs === null || observedAtMs === null || !Number.isFinite(settledRate)) {
+      unmappedSettledSnapshotCount += 1;
+      continue;
+    }
+    const previousPeriodSnapshots = orderedSnapshots.filter((candidate) => {
+      if (candidate === row) return false;
+      const candidateFundingTimeMs = timestampMs(candidate?.fundingTime);
+      const candidateNextFundingTimeMs = timestampMs(candidate?.nextFundingTime);
+      const candidateObservedAtMs = timestampMs(candidate?.observedAt);
+      return candidateFundingTimeMs !== null
+        && candidateFundingTimeMs < currentFundingTimeMs
+        && candidateNextFundingTimeMs === currentFundingTimeMs
+        && candidateObservedAtMs !== null
+        && candidateObservedAtMs <= candidateFundingTimeMs
+        && observedAtMs >= candidateFundingTimeMs;
+    });
+    if (!previousPeriodSnapshots.length) {
+      unmappedSettledSnapshotCount += 1;
+      continue;
+    }
+    const previousFundingTimeMs = timestampMs(previousPeriodSnapshots[0].fundingTime);
+    const list = settledSnapshots.get(previousFundingTimeMs) ?? [];
     list.push({ settledRate, observedAt: row.observedAt ?? '' });
-    settledSnapshots.set(timeMs, list);
+    settledSnapshots.set(previousFundingTimeMs, list);
+    mappedSettledSnapshotCount += 1;
   }
 
   let settlementsWithSnapshot = 0;
@@ -117,7 +150,7 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
     minIntervalMs: intervals.length ? Math.min(...intervals) : null,
     maxIntervalMs: intervals.length ? Math.max(...intervals) : null,
     snapshotCount: snapshots.length,
-    settledSnapshotCount: snapshots.filter((row) => row?.settState === 'settled').length,
+    settledSnapshotCount: snapshots.filter((row) => row?.settState === 'settled').length,\n    mappedSettledSnapshotCount,\n    unmappedSettledSnapshotCount,\n    snapshotJoinMethod: 'previous-period transition: prior nextFundingTime must equal settled snapshot fundingTime',
     processingSnapshotCount,
     settlementsWithSnapshot,
     missingSnapshotCount: missingSnapshotFundingTimes.length,
