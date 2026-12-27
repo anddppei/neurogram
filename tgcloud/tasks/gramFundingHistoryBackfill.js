@@ -22,18 +22,12 @@ export default async function gramFundingHistoryBackfillTask() {
     nowMs: startedAt.getTime(),
   });
   const inserted = await persistFundingRates(rates, new Date());
-  const firstSnapshot = await db.select().from(fundingRateSnapshots)
-    .where(and(
-      eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
-      gte(fundingRateSnapshots.observedAt, snapshotWindowStart),
-    ))
-    .orderBy(asc(fundingRateSnapshots.observedAt))
-    .limit(1)
-    .get();
   // Bound snapshot reads to the same 90-day horizon as the realized history.
   // Include pre- and post-settlement observations. OKX's settled
   // settFundingRate belongs to the previous period, so a safe join needs
   // the snapshot transition across nextFundingTime -> fundingTime.
+  // The ordered result also supplies the coverage boundary; avoid a second
+  // identical database scan just to fetch its first row.
   const snapshots = await db.select().from(fundingRateSnapshots)
     .where(and(
       eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
@@ -42,7 +36,7 @@ export default async function gramFundingHistoryBackfillTask() {
     .orderBy(asc(fundingRateSnapshots.observedAt))
     .all();
   const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots, {
-    snapshotCoverageStartMs: firstSnapshot ? Date.parse(firstSnapshot.observedAt) : null,
+    snapshotCoverageStartMs: snapshots.length ? Date.parse(snapshots[0].observedAt) : null,
     sourceDuplicateSettlementCount: rates.duplicateFundingRecordCount ?? 0,
     sourcePaginationOverlapCount: rates.paginationOverlapCount ?? 0,
   });
