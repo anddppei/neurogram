@@ -76,15 +76,26 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
     const right = Date.parse(b?.observedAt);
     return (Number.isFinite(left) ? left : 0) - (Number.isFinite(right) ? right : 0);
   });
-  const settledSnapshots = new Map();
+  const preSettlementByNextFundingTime = new Map();
   let processingSnapshotCount = 0;
+  for (const row of orderedSnapshots) {
+    if (row?.settState === 'processing') processingSnapshotCount += 1;
+    const fundingTimeMs = timestampMs(row?.fundingTime);
+    const nextFundingTimeMs = timestampMs(row?.nextFundingTime);
+    const observedAtMs = timestampMs(row?.observedAt);
+    if (fundingTimeMs === null || nextFundingTimeMs === null
+        || observedAtMs === null || fundingTimeMs >= nextFundingTimeMs
+        || observedAtMs > fundingTimeMs) continue;
+    const candidates = preSettlementByNextFundingTime.get(nextFundingTimeMs) ?? [];
+    if (!candidates.includes(fundingTimeMs)) candidates.push(fundingTimeMs);
+    preSettlementByNextFundingTime.set(nextFundingTimeMs, candidates);
+  }
+  for (const candidates of preSettlementByNextFundingTime.values()) candidates.sort((a, b) => a - b);
+
+  const settledSnapshots = new Map();
   let mappedSettledSnapshotCount = 0;
   let unmappedSettledSnapshotCount = 0;
   for (const row of orderedSnapshots) {
-    if (row?.settState === 'processing') {
-      processingSnapshotCount += 1;
-      continue;
-    }
     if (row?.settState !== 'settled') continue;
     const currentFundingTimeMs = timestampMs(row.fundingTime);
     const observedAtMs = timestampMs(row.observedAt);
@@ -95,23 +106,12 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
       unmappedSettledSnapshotCount += 1;
       continue;
     }
-    const previousPeriodSnapshots = orderedSnapshots.filter((candidate) => {
-      if (candidate === row) return false;
-      const candidateFundingTimeMs = timestampMs(candidate?.fundingTime);
-      const candidateNextFundingTimeMs = timestampMs(candidate?.nextFundingTime);
-      const candidateObservedAtMs = timestampMs(candidate?.observedAt);
-      return candidateFundingTimeMs !== null
-        && candidateFundingTimeMs < currentFundingTimeMs
-        && candidateNextFundingTimeMs === currentFundingTimeMs
-        && candidateObservedAtMs !== null
-        && candidateObservedAtMs <= candidateFundingTimeMs
-        && observedAtMs >= candidateFundingTimeMs;
-    });
-    if (!previousPeriodSnapshots.length) {
+    const candidates = preSettlementByNextFundingTime.get(currentFundingTimeMs) ?? [];
+    const previousFundingTimeMs = candidates.filter((value) => value <= observedAtMs).at(-1);
+    if (previousFundingTimeMs === undefined) {
       unmappedSettledSnapshotCount += 1;
       continue;
     }
-    const previousFundingTimeMs = timestampMs(previousPeriodSnapshots[0].fundingTime);
     const list = settledSnapshots.get(previousFundingTimeMs) ?? [];
     list.push({ settledRate, observedAt: row.observedAt ?? '' });
     settledSnapshots.set(previousFundingTimeMs, list);
