@@ -60,3 +60,8 @@ The GitHub repository currently contains the code only. A successful GitHub CI r
 ## Inference-only observation integration
 
 The next implementation is tracked in `docs/INFERENCE_ONLY_OBSERVATION.md`. It runs the pinned compact GRU-16 candidate on the latest closed GRAMUSDT 15m candle window and stores immutable inference observations. It does not create forecasts, positions, or orders. The candidate artifact is hash-verified before TGCloud deployment; the deployment must pass CI and a smoke cycle before prospective observation begins.
+
+
+## Realized funding history coverage
+
+The frequent `gramFundingResearch` collector remains bounded to one recent page every 15 minutes. A separate `gramFundingHistoryBackfill` task runs daily at 02:07 UTC and pages through the available OKX realized funding history (up to the endpoint's 90-day history window), using batches of up to 400 records and at most 10 pages per run. Both tasks write to the same immutable, idempotent funding journal. This prevents the frequent collector from repeatedly retrieving only the newest 100 settlements while older available settlements remain absent. The daily task reports fetched/inserted counts and its actual coverage boundaries. It does not certify settlement cadence, does not enable funding-adjusted PnL, and does not create forecasts or orders.
