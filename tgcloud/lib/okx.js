@@ -196,7 +196,6 @@ export async function fetchFundingRateHistory({
     if (!payload.data.length) break;
 
     let oldestOnPage = Number.POSITIVE_INFINITY;
-    const pageFundingTimes = new Set();
     for (const row of payload.data) {
       if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
       const fundingTimeMs = Number(row.fundingTime);
@@ -230,12 +229,14 @@ export async function fetchFundingRateHistory({
         rawPayload: row,
       };
       const prior = byFundingTime.get(fundingTimeMs);
-      if (prior && prior.sourceHash !== fundingRecord.sourceHash) {
-        throw new Error('OKX returned conflicting realized funding records for one settlement timestamp');
+      if (prior) {
+        if (prior.sourceHash !== fundingRecord.sourceHash) {
+          throw new Error('OKX returned conflicting realized funding records for one settlement timestamp');
+        }
+        duplicateFundingRecordCount += 1;
+      } else {
+        byFundingTime.set(fundingTimeMs, fundingRecord);
       }
-      if (pageFundingTimes.has(fundingTimeMs)) duplicateFundingRecordCount += 1;
-      else if (!prior) byFundingTime.set(fundingTimeMs, fundingRecord);
-      pageFundingTimes.add(fundingTimeMs);
     }
 
     if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
