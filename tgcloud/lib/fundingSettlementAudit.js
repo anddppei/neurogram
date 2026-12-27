@@ -107,7 +107,7 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
       continue;
     }
     const candidates = preSettlementByNextFundingTime.get(currentFundingTimeMs) ?? [];
-    const previousFundingTimeMs = candidates.filter((value) => value <= observedAtMs).at(-1);
+    const previousFundingTimeMs = candidates.filter((value) => value <= observedAtMs).slice(-1)[0];
     if (previousFundingTimeMs === undefined) {
       unmappedSettledSnapshotCount += 1;
       continue;
