@@ -64,3 +64,30 @@ test('stalled candle recovery is retried after a one-hour cooldown', async () =>
   assert.match(source, /lte\(candleRecoveryState\.updatedAt, retryBefore\)/);
   assert.match(source, /preserving the cursor/);
 });
+
+
+test('persistence batch validator accepts sorted or unsorted contiguous candles', async () => {
+  const { validateContiguousCandleBatch } = await import('../tgcloud/lib/candleRecovery.js');
+  const batch = [103, 101, 102].map((n) => candle(n * BAR_MS));
+  const result = validateContiguousCandleBatch(batch);
+  assert.equal(result.candleCount, 3);
+  assert.equal(result.oldestOpenTimeMs, 101 * BAR_MS);
+  assert.equal(result.newestOpenTimeMs, 103 * BAR_MS);
+});
+
+test('persistence batch validator rejects internal gaps and duplicate timestamps', async () => {
+  const { validateContiguousCandleBatch } = await import('../tgcloud/lib/candleRecovery.js');
+  assert.throws(
+    () => validateContiguousCandleBatch([101, 103].map((n) => candle(n * BAR_MS))),
+    /internal 15m gap/,
+  );
+  assert.throws(
+    () => validateContiguousCandleBatch([101, 101].map((n) => candle(n * BAR_MS))),
+    /duplicate timestamps/,
+  );
+});
+
+test('persistence batch validator rejects invalid timestamps', async () => {
+  const { validateContiguousCandleBatch } = await import('../tgcloud/lib/candleRecovery.js');
+  assert.throws(() => validateContiguousCandleBatch([candle(0)]), /invalid timestamp/);
+});
