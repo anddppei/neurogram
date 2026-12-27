@@ -21,7 +21,6 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from .config import load_config
-from .features import build_features
 from .fusion import build_fusion_features
 from .label_study import (
     ATR_MULTIPLIER,
@@ -382,7 +381,7 @@ def run_ternary_gru_study(
         raise ValueError(f"expected exactly 17 base 15m features, found {len(feature_columns)}")
 
     fixed = _fixed_horizon_targets(frame, neutral_hurdle)
-    atr = build_features(frame)["atr_pct_14"]
+    atr = features["atr_pct_14"]
     barrier = build_triple_barrier_labels(frame, atr)
     x_raw = features.to_numpy(dtype=np.float32)
     train_end = len(frame)  # frame was already cut to the first 70% of source history
@@ -498,6 +497,7 @@ def run_ternary_gru_study(
         "symbol": "GRAMUSDT", "instrument": "GRAM-USDT-SWAP",
         "source": "OKX", "interval": "15m",
         "study": "three_class_gru16_vs_multinomial_logistic_abstention",
+        "training_seed": int(seed),
         "data": {
             "source_rows": int(len(source)),
             "pre_holdout_rows_before_feature_construction": int(cutoff),
@@ -548,6 +548,7 @@ def run_ternary_gru_study(
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     manifest = {
         "symbol": "GRAMUSDT", "interval": "15m",
+        "training_seed": int(seed),
         "pre_holdout_rows": int(cutoff), "holdout_accessed": False,
         "report_sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
         "paper_only": True, "real_orders_enabled": False,
