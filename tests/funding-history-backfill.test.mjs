@@ -49,3 +49,14 @@ test('funding snapshot audit reads are bounded to the same 90-day history window
   assert.equal((source.match(/gte\(fundingRateSnapshots\.observedAt, snapshotWindowStart\)/g) ?? []).length, 2);
   assert.match(source, /snapshotCoverageStartMs: firstSnapshot/);
 });
+
+
+test('daily backfill exposes pagination completeness instead of only a history-window flag', async () => {
+  const source = await readFile(
+    new URL('../tgcloud/tasks/gramFundingHistoryBackfill.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /fundingHistoryPaginationStopReason: rates\.paginationStopReason/);
+  assert.match(source, /fundingHistoryPaginationComplete: rates\.paginationComplete/);
+  assert.match(source, /fundingHistoryMaxPagesReached: rates\.maxPagesReached/);
+});
