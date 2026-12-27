@@ -552,27 +552,83 @@ def _select_validation_threshold(frame: pd.DataFrame, indices: np.ndarray,
     }
 
 
+def _evaluate_walk_forward_robustness(walk_forward: dict | None,
+                                      minimum_folds: int = 3,
+                                      minimum_passing_folds: int = 2,
+                                      minimum_trades: int = 30) -> dict:
+    """Require repeatable after-cost performance across chronological outer folds."""
+    folds = (walk_forward or {}).get("folds", [])
+    results = []
+    for fold in folds:
+        metrics = fold.get("gru", {}).get("paper_fixed_threshold", {})
+        passed = (
+            metrics.get("trades", 0) >= minimum_trades
+            and metrics.get("net_return", 0.0) > 0.0
+            and metrics.get("profit_factor", 0.0) > 1.0
+            and metrics.get("max_drawdown", 1.0) <= 0.15
+        )
+        results.append({
+            "fold": fold.get("fold"),
+            "trades": metrics.get("trades", 0),
+            "net_return": metrics.get("net_return", 0.0),
+            "profit_factor": metrics.get("profit_factor", 0.0),
+            "max_drawdown": metrics.get("max_drawdown", 1.0),
+            "passed": bool(passed),
+        })
+    passing = sum(item["passed"] for item in results)
+    enough_folds = len(results) >= minimum_folds
+    passed = enough_folds and passing >= minimum_passing_folds
+    return {
+        "status": "passed" if passed else ("blocked" if enough_folds else "insufficient_folds"),
+        "fold_count": len(results),
+        "passing_folds": passing,
+        "minimum_folds": minimum_folds,
+        "minimum_passing_folds": minimum_passing_folds,
+        "requirements": {
+            "minimum_trades_per_passing_fold": minimum_trades,
+            "net_return_gt": 0.0,
+            "profit_factor_gt": 1.0,
+            "max_drawdown_lte": 0.15,
+        },
+        "folds": results,
+        "interpretation": "Fixed-threshold outer-fold robustness gate; no threshold or fold-specific optimization.",
+    }
+
+
 def _evaluate_candidate_gate(validation_selection: dict, test_metrics: dict | None,
                              minimum_trades: int = 30,
-                             holdout_consumed: bool = False) -> dict:
-    """Apply a one-time holdout gate, or fail closed after its consumption."""
+                             holdout_consumed: bool = False,
+                             walk_forward: dict | None = None) -> dict:
+    """Require walk-forward robustness before any one-time holdout can authorize review."""
     requirements = {"minimum_trades": minimum_trades, "net_return_gt": 0.0,
-                    "profit_factor_gt": 1.0, "max_drawdown_lte": 0.15}
+                    "profit_factor_gt": 1.0, "max_drawdown_lte": 0.15,
+                    "walk_forward_minimum_folds": 3,
+                    "walk_forward_minimum_passing_folds": 2}
+    robustness = _evaluate_walk_forward_robustness(walk_forward, minimum_trades=minimum_trades)
     if holdout_consumed:
         return {"status": "blocked_consumed_holdout", "requirements": requirements,
+                "walk_forward_robustness": robustness,
                 "reason": "Historical holdout was already reviewed; use prospective paper-forward evidence instead"}
     if validation_selection.get("selected_threshold") is None:
         return {"status": "blocked_validation", "requirements": requirements,
+                "walk_forward_robustness": robustness,
                 "reason": "Validation did not produce an eligible threshold"}
-    passed = (test_metrics.get("trades", 0) >= minimum_trades
+    if robustness["status"] != "passed":
+        return {"status": "blocked_walk_forward_robustness", "requirements": requirements,
+                "walk_forward_robustness": robustness,
+                "reason": "At least two of three chronological outer folds must pass the after-cost robustness requirements"}
+    passed = (test_metrics is not None
+              and test_metrics.get("trades", 0) >= minimum_trades
               and test_metrics.get("net_return", 0.0) > 0.0
               and test_metrics.get("profit_factor", 0.0) > 1.0
               and test_metrics.get("max_drawdown", 1.0) <= 0.15)
     if not passed:
         return {"status": "blocked_independent_test", "requirements": requirements,
+                "walk_forward_robustness": robustness,
                 "reason": "Independent holdout failed; do not tune against or reuse this test set"}
     return {"status": "eligible_for_paper_forward_review", "requirements": requirements,
-            "reason": "Validation and one-time independent holdout gates passed; prospective paper-forward review required"}
+            "walk_forward_robustness": robustness,
+            "reason": "Walk-forward, validation, and one-time independent holdout gates passed; prospective paper-forward review required"}
 
 
 def _validate_candles(frame: pd.DataFrame) -> None:
@@ -981,7 +1037,7 @@ def train_experiment(candles_path: str = "data/gramusdt_15m.csv",
         }
     candidate_gate = _evaluate_candidate_gate(
         threshold_selection, None if holdout_consumed else test_paper,
-        holdout_consumed=holdout_consumed)
+        holdout_consumed=holdout_consumed, walk_forward=walk_forward)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": model.state_dict(), "input_size": int(x_scaled.shape[1]),
