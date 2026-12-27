@@ -312,7 +312,12 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
                                train_end: int, seq_len: int, horizon: int,
                                cfg: dict, fee: float, slippage: float,
                                feature_names: list[str]) -> dict:
-    """Compare fold-local GRU and logistic baseline on expanding train-only folds."""
+    """Compare fold-local models with nested, purged epoch selection.
+
+    Each outer validation fold is evaluated only after epoch selection on a
+    separate chronological inner validation segment. The GRU is then refit on
+    every eligible outer-training target for the selected fixed epoch count.
+    """
     eligible = np.flatnonzero(np.isfinite(y))
     folds = _build_walk_forward_folds(
         eligible, train_end, seq_len, horizon,
@@ -321,13 +326,16 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
     )
     results = []
     for fold in folds:
-        train_targets, validation_targets = fold["train_targets"], fold["validation_targets"]
-        scaler_end = int(fold["validation_start"] - horizon)
+        train_targets = fold["train_targets"]
+        validation_targets = fold["validation_targets"]
+        fold_start, fold_end = int(fold["validation_start"]), int(fold["validation_end"])
+        scaler_end = int(fold_start - horizon)
         scaler = StandardScaler().fit(x_raw[:scaler_end])
         x_scaled = scaler.transform(x_raw).astype(np.float32)
         train_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in train_targets])
         validation_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in validation_targets])
-        train_labels, validation_labels = y[train_targets].astype(np.int64), y[validation_targets].astype(np.int64)
+        train_labels = y[train_targets].astype(np.int64)
+        validation_labels = y[validation_targets].astype(np.int64)
 
         counts = np.bincount(train_labels, minlength=2).astype(float)
         weights = counts.sum() / np.maximum(counts, 1)
@@ -342,12 +350,81 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
             baseline.predict_proba(x_scaled[validation_targets, :])[:, 1], weights
         )
 
+        # Chronological inner split: purge labels whose forward horizon reaches
+        # the inner validation era. Its scaler cannot see inner validation rows.
+        inner_fraction = float(cfg["training"].get("walk_forward_inner_validation_fraction", 0.2))
+        if not 0.1 <= inner_fraction <= 0.4:
+            raise ValueError("walk_forward_inner_validation_fraction must be between 0.1 and 0.4")
+        inner_pos = max(1, min(len(train_targets) - 1,
+                               int(len(train_targets) * (1.0 - inner_fraction))))
+        inner_start = int(train_targets[inner_pos])
+        inner_train_targets = train_targets[train_targets < inner_start - horizon]
+        inner_validation_targets = train_targets[train_targets >= inner_start]
+        if (len(inner_train_targets) < 20 or len(inner_validation_targets) < 10
+                or np.unique(y[inner_train_targets]).size < 2
+                or np.unique(y[inner_validation_targets]).size < 2):
+            raise RuntimeError(
+                f"Walk-forward fold {fold['fold']} lacks enough class-balanced "
+                "targets for purged inner epoch selection"
+            )
+
+        inner_scaler_end = int(inner_start - horizon)
+        inner_scaler = StandardScaler().fit(x_raw[:inner_scaler_end])
+        inner_scaled = inner_scaler.transform(x_raw).astype(np.float32)
+        inner_train_x = torch.from_numpy(np.stack([
+            inner_scaled[i-seq_len+1:i+1] for i in inner_train_targets
+        ]))
+        inner_train_y = torch.from_numpy(y[inner_train_targets].astype(np.int64))
+        inner_validation_x = torch.from_numpy(np.stack([
+            inner_scaled[i-seq_len+1:i+1] for i in inner_validation_targets
+        ]))
+        inner_validation_y = torch.from_numpy(y[inner_validation_targets].astype(np.int64))
+        inner_counts = np.bincount(inner_train_y.numpy(), minlength=2).astype(float)
+        inner_weights = inner_counts.sum() / np.maximum(inner_counts, 1)
+        inner_weights = inner_weights / inner_weights.mean()
+        inner_criterion = nn.CrossEntropyLoss(
+            weight=torch.tensor(inner_weights, dtype=torch.float32)
+        )
         _seed_everything(int(cfg["training"]["seed"]) + int(fold["fold"]))
-        train_x, train_y = torch.from_numpy(train_sequences), torch.from_numpy(train_labels)
-        validation_x, validation_y = torch.from_numpy(validation_sequences), torch.from_numpy(validation_labels)
-        loader = DataLoader(TensorDataset(train_x, train_y),
-                            batch_size=int(cfg["training"]["batch_size"]), shuffle=True)
-        criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
+        inner_model = GRAMGRU(
+            x_raw.shape[1], int(cfg["training"]["hidden_size"]),
+            dropout=float(cfg["training"].get("model_dropout", 0.2)),
+        )
+        inner_optimizer = torch.optim.AdamW(
+            inner_model.parameters(), lr=float(cfg["training"]["learning_rate"]),
+            weight_decay=float(cfg["training"].get("weight_decay", 0.01)),
+        )
+        inner_loader = DataLoader(
+            TensorDataset(inner_train_x, inner_train_y),
+            batch_size=int(cfg["training"]["batch_size"]), shuffle=True,
+        )
+        best_inner_loss, stale, best_epoch = float("inf"), 0, 0
+        patience = int(cfg["training"]["patience"])
+        for epoch in range(int(cfg["training"]["epochs"])):
+            inner_model.train()
+            for batch_x, batch_y in inner_loader:
+                inner_optimizer.zero_grad(set_to_none=True)
+                loss = inner_criterion(inner_model(batch_x), batch_y)
+                loss.backward()
+                nn.utils.clip_grad_norm_(inner_model.parameters(), 1.0)
+                inner_optimizer.step()
+            inner_model.eval()
+            with torch.no_grad():
+                inner_loss = float(inner_criterion(
+                    inner_model(inner_validation_x), inner_validation_y
+                ))
+            if inner_loss < best_inner_loss - 1e-5:
+                best_inner_loss, stale, best_epoch = inner_loss, 0, epoch + 1
+            else:
+                stale += 1
+                if stale >= patience:
+                    break
+        if best_epoch < 1:
+            raise RuntimeError(f"Walk-forward fold {fold['fold']} produced no inner checkpoint")
+
+        # Refit from a fresh initialization on all outer-training targets for
+        # the selected epoch count. Outer validation is not used for stopping.
+        _seed_everything(int(cfg["training"]["seed"]) + int(fold["fold"]) + 10000)
         model = GRAMGRU(
             x_scaled.shape[1], int(cfg["training"]["hidden_size"]),
             dropout=float(cfg["training"].get("model_dropout", 0.2)),
@@ -356,9 +433,12 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
             model.parameters(), lr=float(cfg["training"]["learning_rate"]),
             weight_decay=float(cfg["training"].get("weight_decay", 0.01)),
         )
-        best_loss, best_state, stale, best_epoch = float("inf"), None, 0, 0
-        patience = int(cfg["training"]["patience"])
-        for epoch in range(int(cfg["training"]["epochs"])):
+        loader = DataLoader(
+            TensorDataset(torch.from_numpy(train_sequences), torch.from_numpy(train_labels)),
+            batch_size=int(cfg["training"]["batch_size"]), shuffle=True,
+        )
+        criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
+        for _ in range(best_epoch):
             model.train()
             for batch_x, batch_y in loader:
                 optimizer.zero_grad(set_to_none=True)
@@ -366,34 +446,30 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
-            model.eval()
-            with torch.no_grad():
-                validation_loss = float(criterion(model(validation_x), validation_y))
-            if validation_loss < best_loss - 1e-5:
-                best_loss, stale, best_epoch = validation_loss, 0, epoch + 1
-                best_state = {key: value.detach().clone() for key, value in model.state_dict().items()}
-            else:
-                stale += 1
-                if stale >= patience:
-                    break
-        if best_state is None:
-            raise RuntimeError(f"Walk-forward fold {fold['fold']} produced no checkpoint")
-        model.load_state_dict(best_state)
+
         model.eval()
+        validation_x = torch.from_numpy(validation_sequences)
+        validation_y = torch.from_numpy(validation_labels)
         with torch.no_grad():
-            train_loss_at_best = float(criterion(model(train_x), train_y))
-            validation_loss_at_best = float(criterion(model(validation_x), validation_y))
+            train_loss_at_best = float(criterion(model(torch.from_numpy(train_sequences)),
+                                                 torch.from_numpy(train_labels)))
+            outer_validation_loss = float(criterion(model(validation_x), validation_y))
             gru_prob = torch.softmax(model(validation_x), dim=1)[:, 1].numpy()
         ablation = _feature_ablation_diagnostics(
             model, validation_x, validation_y, list(feature_names), criterion
         )
         gru_prob = _correct_class_weighted_probabilities(gru_prob, weights)
 
-        fold_start, fold_end = int(fold["validation_start"]), int(fold["validation_end"])
-        inference_indices = _inference_indices(fold_start, fold_end + horizon, horizon, seq_len)
-        inference_sequences = np.stack([x_scaled[i-seq_len+1:i+1] for i in inference_indices])
+        inference_indices = _inference_indices(
+            fold_start, fold_end + horizon, horizon, seq_len
+        )
+        inference_sequences = np.stack([
+            x_scaled[i-seq_len+1:i+1] for i in inference_indices
+        ])
         with torch.no_grad():
-            gru_inference_prob = torch.softmax(model(torch.from_numpy(inference_sequences)), dim=1)[:, 1].numpy()
+            gru_inference_prob = torch.softmax(
+                model(torch.from_numpy(inference_sequences)), dim=1
+            )[:, 1].numpy()
         gru_inference_prob = _correct_class_weighted_probabilities(gru_inference_prob, weights)
         baseline_inference_prob = _correct_class_weighted_probabilities(
             baseline.predict_proba(x_scaled[inference_indices, :])[:, 1], weights
@@ -404,10 +480,15 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
             "validation_targets": int(len(validation_targets)),
             "train_target_end": int(train_targets.max()), "validation_start": fold_start,
             "validation_end_exclusive": fold_end, "scaler_fit_end_exclusive": scaler_end,
-            "best_epoch": best_epoch, "best_validation_loss": best_loss,
+            "best_epoch": best_epoch, "best_validation_loss": best_inner_loss,
+            "epoch_selection_method": "purged_chronological_inner_validation_then_outer_train_refit",
+            "epoch_selection_train_targets": int(len(inner_train_targets)),
+            "epoch_selection_validation_targets": int(len(inner_validation_targets)),
+            "epoch_selection_validation_start": inner_start,
+            "outer_validation_used_for_early_stopping": False,
             "train_loss_at_best_epoch": train_loss_at_best,
-            "validation_loss_at_best_epoch": validation_loss_at_best,
-            "generalization_gap_at_best_epoch": validation_loss_at_best - train_loss_at_best,
+            "validation_loss_at_best_epoch": outer_validation_loss,
+            "generalization_gap_at_best_epoch": outer_validation_loss - train_loss_at_best,
             "multi_timeframe_ablation": ablation,
             "gru": {
                 "classification": classification_metrics(validation_labels, gru_prob),
@@ -424,12 +505,11 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
         })
     return {
         "status": "completed" if len(results) >= 2 else "insufficient_folds",
-        "purpose": "internal_training_diagnostics_only",
+        "purpose": "nested_internal_training_diagnostics_only",
         "threshold_policy": "fixed_config_threshold_no_fold_optimization",
-        "scaler_policy": "fit_separately_on_each_fold_training_era",
+        "scaler_policy": "inner_and_outer_scalers_fit_only_on_their_training_eras",
         "fold_count": len(results), "folds": results, "champion_activated": False,
     }
-
 
 
 def _select_validation_threshold(frame: pd.DataFrame, indices: np.ndarray,
