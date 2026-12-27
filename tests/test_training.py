@@ -4,6 +4,16 @@ import pandas as pd
 from neurogram.training import _paper_metrics
 
 
+def _passing_walk_forward():
+    return {"folds": [
+        {"fold": index, "gru": {"paper_fixed_threshold": {
+            "trades": 40, "net_return": 0.02, "profit_factor": 1.1,
+            "max_drawdown": 0.10,
+        }}}
+        for index in range(1, 4)
+    ]}
+
+
 def test_paper_metrics_respects_probability_threshold_and_costs():
     frame = pd.DataFrame({"open": [100.0, 100.5, 101.5, 102.5, 103.5], "close": [100.0, 101.0, 102.0, 103.0, 104.0]})
     result = _paper_metrics(frame, np.array([0, 1]), np.array([0.8, 0.5]),
@@ -88,23 +98,60 @@ def test_validation_threshold_selection_records_candidates_without_test_input():
     assert result["status"] in {"blocked", "validation_passed"}
 
 
+def test_walk_forward_robustness_requires_repeated_after_cost_success():
+    from neurogram.training import _evaluate_walk_forward_robustness
+
+    result = _evaluate_walk_forward_robustness(_passing_walk_forward())
+    assert result["status"] == "passed"
+    assert result["passing_folds"] == 3
+
+    weak = _passing_walk_forward()
+    weak["folds"][0]["gru"]["paper_fixed_threshold"]["net_return"] = -0.01
+    weak["folds"][1]["gru"]["paper_fixed_threshold"]["profit_factor"] = 0.9
+    result = _evaluate_walk_forward_robustness(weak)
+    assert result["status"] == "passed"
+    assert result["passing_folds"] == 1 + 0 + 1
+
+
+def test_walk_forward_robustness_fails_closed_on_insufficient_or_weak_folds():
+    from neurogram.training import _evaluate_walk_forward_robustness
+
+    assert _evaluate_walk_forward_robustness({"folds": []})["status"] == "insufficient_folds"
+    weak = _passing_walk_forward()
+    for fold in weak["folds"]:
+        fold["gru"]["paper_fixed_threshold"]["net_return"] = -0.01
+    assert _evaluate_walk_forward_robustness(weak)["status"] == "blocked"
+
+
 def test_independent_test_gate_blocks_candidate_when_holdout_fails():
     from neurogram.training import _evaluate_candidate_gate
     validation = {"selected_threshold": 0.63}
     test = {"trades": 59, "net_return": -0.0436, "profit_factor": 0.93,
             "max_drawdown": 0.1926}
-    result = _evaluate_candidate_gate(validation, test)
+    result = _evaluate_candidate_gate(validation, test, walk_forward=_passing_walk_forward())
     assert result["status"] == "blocked_independent_test"
     assert "do not tune" in result["reason"]
 
 
-def test_independent_test_gate_requires_validation_and_minimum_trades():
+def test_independent_test_gate_requires_validation_minimum_trades_and_walk_forward():
     from neurogram.training import _evaluate_candidate_gate
     good_test = {"trades": 40, "net_return": 0.02, "profit_factor": 1.1,
                  "max_drawdown": 0.10}
     assert _evaluate_candidate_gate({"selected_threshold": None}, good_test)["status"] == "blocked_validation"
-    assert _evaluate_candidate_gate({"selected_threshold": 0.63}, {**good_test, "trades": 29})["status"] == "blocked_independent_test"
-    assert _evaluate_candidate_gate({"selected_threshold": 0.63}, good_test)["status"] == "eligible_for_paper_forward_review"
+    assert _evaluate_candidate_gate(
+        {"selected_threshold": 0.63}, {**good_test, "trades": 29},
+        walk_forward=_passing_walk_forward()
+    )["status"] == "blocked_independent_test"
+    assert _evaluate_candidate_gate(
+        {"selected_threshold": 0.63}, good_test,
+        walk_forward=_passing_walk_forward()
+    )["status"] == "eligible_for_paper_forward_review"
+    weak = _passing_walk_forward()
+    for fold in weak["folds"]:
+        fold["gru"]["paper_fixed_threshold"]["net_return"] = -0.01
+    assert _evaluate_candidate_gate(
+        {"selected_threshold": 0.63}, good_test, walk_forward=weak
+    )["status"] == "blocked_walk_forward_robustness"
 
 
 def test_consumed_historical_holdout_cannot_authorize_candidate():
