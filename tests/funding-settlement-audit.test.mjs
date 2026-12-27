@@ -110,3 +110,15 @@ test('includes duplicate rows detected by the OKX history fetcher', () => {
   assert.equal(audit.sourceDuplicateSettlementCount, 2);
   assert.equal(audit.snapshotCoverageComplete, false);
 });
+
+test('does not join settled rate directly to the upcoming fundingTime without a prior transition', () => {
+  const audit = auditFundingSettlementCoverage([
+    { fundingTime: at(4), realizedRate: 0.002 },
+  ], [
+    { fundingTime: at(4), nextFundingTime: at(8), observedAt: at(5), settFundingRate: 0.002, settState: 'settled' },
+  ]);
+  assert.equal(audit.settlementsWithSnapshot, 0);
+  assert.equal(audit.missingSnapshotCount, 1);
+  assert.equal(audit.unmappedSettledSnapshotCount, 1);
+  assert.equal(audit.snapshotCoverageComplete, false);
+});
