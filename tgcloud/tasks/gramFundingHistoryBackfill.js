@@ -1,5 +1,5 @@
 import { db, fetch } from 'sdk';
-import { and, eq, gte, lte } from 'sdk/db';
+import { and, asc, eq, gte, lte } from 'sdk/db';
 import { fundingRateSnapshots } from '../schema.js';
 import { fetchFundingRateHistory } from '../lib/okx.js';
 import { auditFundingSettlementCoverage } from '../lib/fundingSettlementAudit.js';
@@ -19,6 +19,11 @@ export default async function gramFundingHistoryBackfillTask() {
     nowMs: startedAt.getTime(),
   });
   const inserted = await persistFundingRates(rates, new Date());
+  const firstSnapshot = await db.select().from(fundingRateSnapshots)
+    .where(eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'))
+    .orderBy(asc(fundingRateSnapshots.observedAt))
+    .limit(1)
+    .get();
   const snapshots = await db.select().from(fundingRateSnapshots)
     .where(and(
       eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
@@ -26,7 +31,9 @@ export default async function gramFundingHistoryBackfillTask() {
       lte(fundingRateSnapshots.fundingTime, rates[rates.length - 1].fundingTime),
     ))
     .all();
-  const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots);
+  const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots, {
+    snapshotCoverageStartMs: firstSnapshot ? Date.parse(firstSnapshot.observedAt) : null,
+  });
   return {
     status: 'success',
     symbol: 'GRAMUSDT',
