@@ -1,7 +1,7 @@
 name: GRAMUSDT Research
 on:
   push:
-    branches: [main, research/seed-comparison, research/next-open-execution-2026-12-26]
+    branches: [main, research/seed-comparison, research/next-open-execution-2026-12-26, research/seed-comparison-clean-2026-12-27]
     paths:
       - "src/neurogram/**"
       - "configs/default.yaml"
@@ -56,7 +56,7 @@ jobs:
           SEED="${{ inputs.seed || '42' }}"
           SEEDS="${{ inputs.seeds || '42,123,2026' }}"
           echo "Research started: $(date -u +%FT%TZ); days=$DAYS; seed=$SEED; seeds=$SEEDS; runner=$(uname -a)"
-          if [ "${{ inputs.compare_seeds || 'false' }}" = "true" ] || [ "${GITHUB_REF_NAME}" = "research/seed-comparison" ] || [ "${GITHUB_REF_NAME}" = "research/next-open-execution-2026-12-26" ]; then
+          if [ "${{ inputs.compare_seeds || 'false' }}" = "true" ] || [ "${GITHUB_REF_NAME}" = "research/seed-comparison" ] || [ "${GITHUB_REF_NAME}" = "research/next-open-execution-2026-12-26" ] || [ "${GITHUB_REF_NAME}" = "research/seed-comparison-clean-2026-12-27" ]; then
             timeout --signal=TERM --kill-after=60s 120m neurogram compare-seeds --days "$DAYS" --source okx --seeds "$SEEDS"
           else
             timeout --signal=TERM --kill-after=60s 40m neurogram run --days "$DAYS" --source okx --seed "$SEED"
