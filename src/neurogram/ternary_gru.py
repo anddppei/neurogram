@@ -262,12 +262,11 @@ def _fit_outer_models(x_raw: np.ndarray, y: np.ndarray, train_targets: np.ndarra
     outer_scaler = StandardScaler().fit(x_raw[:fold_start - HORIZON_BARS])
     scaled = outer_scaler.transform(x_raw).astype(np.float32)
     y_train = (y[train_targets] + 1).astype(np.int64)
-    y_valid = y[validation_targets]
     weights = _class_weights(y_train)
 
     logistic = LogisticRegression(
         C=0.1, max_iter=1000, class_weight={i: float(w) for i, w in enumerate(weights)},
-        multi_class="multinomial", random_state=seed,
+        random_state=seed,
     )
     logistic.fit(scaled[train_targets], y_train)
     raw_logistic = logistic.predict_proba(scaled[validation_targets])
@@ -306,7 +305,7 @@ def _fit_outer_models(x_raw: np.ndarray, y: np.ndarray, train_targets: np.ndarra
     gru_probs = _correct_weighted_probabilities(gru_probs, weights)
 
     return (
-        gru_probs, logistic_probs, scaled, model,
+        gru_probs, logistic_probs, scaled, model, logistic,
         {**epoch_meta, "outer_train_targets": int(len(train_targets)),
          "outer_validation_targets": int(len(validation_targets)),
          "outer_scaler_fit_end_exclusive": fold_start - HORIZON_BARS},
@@ -384,7 +383,7 @@ def run_ternary_gru_study(
         fold_results = []
         for fold in folds:
             try:
-                gru_probs, logistic_probs, scaled, model, meta = _fit_outer_models(
+                gru_probs, logistic_probs, scaled, model, logistic_model, meta = _fit_outer_models(
                     x_raw, y, fold["train_targets"], fold["validation_targets"],
                     seed + fold["fold"] * 100,
                 )
@@ -407,10 +406,7 @@ def run_ternary_gru_study(
                 weights = _class_weights(train_y)
                 gru_inference = _correct_weighted_probabilities(gru_inference, weights)
                 logistic_inference = _correct_weighted_probabilities(
-                    # Logistic model is refit below only to obtain every-bar decisions.
-                    _fit_logistic_inference(scaled, y, fold["train_targets"],
-                                            inference_indices, weights, seed + fold["fold"] * 100),
-                    weights,
+                    logistic_model.predict_proba(scaled[inference_indices]), weights
                 )
                 fold_models = {}
                 for model_name, probs in (("gru16", gru_inference),
@@ -542,14 +538,3 @@ def run_ternary_gru_study(
     (root / "study_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return report
 
-
-def _fit_logistic_inference(scaled: np.ndarray, y: np.ndarray,
-                            train_targets: np.ndarray, inference_indices: np.ndarray,
-                            weights: np.ndarray, seed: int) -> np.ndarray:
-    model = LogisticRegression(
-        C=0.1, max_iter=1000,
-        class_weight={i: float(w) for i, w in enumerate(weights)},
-        multi_class="multinomial", random_state=seed,
-    )
-    model.fit(scaled[train_targets], (y[train_targets] + 1).astype(int))
-    return model.predict_proba(scaled[inference_indices])
