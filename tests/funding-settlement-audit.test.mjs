@@ -116,7 +116,7 @@ test('does not join settled rate directly to the upcoming fundingTime without a 
     { fundingTime: at(4), realizedRate: 0.002 },
   ], [
     { fundingTime: at(4), nextFundingTime: at(8), observedAt: at(5), settFundingRate: 0.002, settState: 'settled' },
-  ]);
+  ], { snapshotCoverageStartMs: BASE_MS });
   assert.equal(audit.settlementsWithSnapshot, 0);
   assert.equal(audit.missingSnapshotCount, 1);
   assert.equal(audit.unmappedSettledSnapshotCount, 1);
