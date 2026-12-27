@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { auditFundingSettlementCoverage } from '../tgcloud/lib/fundingSettlementAudit.js';
 
 const HOUR = 60 * 60 * 1000;
-const at = (hours) => new Date(hours * HOUR).toISOString();
+const BASE_MS = 1_800_000_000_000;
+const at = (hours) => new Date(BASE_MS + hours * HOUR).toISOString();
 
 test('matches settled snapshots to realized settlements across variable intervals', () => {
   const settlements = [
@@ -72,7 +73,7 @@ test('does not count settlements before snapshot collection began as missing', (
     { fundingTime: at(8), realizedRate: 0.003 },
   ], [
     { fundingTime: at(8), observedAt: at(6), settFundingRate: 0.003, settState: 'settled' },
-  ], { snapshotCoverageStartMs: 6 * HOUR });
+  ], { snapshotCoverageStartMs: BASE_MS + 6 * HOUR });
   assert.equal(audit.excludedBeforeSnapshotCoverageCount, 2);
   assert.equal(audit.eligibleSettlementCount, 1);
   assert.equal(audit.missingSnapshotCount, 0);
