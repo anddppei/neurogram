@@ -156,12 +156,13 @@ def _trade_metrics(indices: np.ndarray, decisions: np.ndarray, rewards: np.ndarr
 
 def _classification_report(y_true: np.ndarray, probabilities: np.ndarray) -> dict:
     predicted = np.asarray(CLASS_LABELS)[probabilities.argmax(axis=1)]
-    one_hot = np.eye(3)[np.searchsorted(CLASS_LABELS, y_true)]
+    class_indices = np.searchsorted(CLASS_LABELS, y_true)
+    one_hot = np.eye(3)[class_indices]
     brier = float(np.mean(np.sum((probabilities - one_hot) ** 2, axis=1)))
     return {
         "accuracy": float(np.mean(predicted == y_true)),
         "brier_score": brier,
-        "log_loss": float(log_loss(y_true, probabilities, labels=list(CLASS_LABELS))),
+        "log_loss": float(log_loss(class_indices, probabilities, labels=[0, 1, 2])),
         "confusion_matrix_down_neutral_up": confusion_matrix(
             y_true, predicted, labels=list(CLASS_LABELS)
         ).tolist(),
@@ -317,6 +318,9 @@ def run_ternary_gru_study(
         raise ValueError("study requires at least 3,000 GRAMUSDT 15m OHLCV candles")
     cutoff = int(len(source) * 0.70)
     frame = source.iloc[:cutoff].copy().reset_index(drop=True)
+    pre_holdout_frame_sha256 = hashlib.sha256(
+        frame.to_csv(index=False).encode("utf-8")
+    ).hexdigest()
     # Only the permitted first 70% is validated or used beyond this point.
     times = pd.to_datetime(frame["open_time"], utc=True)
     if not times.is_monotonic_increasing or times.duplicated().any():
@@ -340,7 +344,10 @@ def run_ternary_gru_study(
         if not any(name.startswith(prefix) for prefix in excluded)
     ]
     features = fused.loc[:, feature_columns].replace([np.inf, -np.inf], np.nan).ffill()
-    first_valid = int(np.flatnonzero(features.notna().all(axis=1).to_numpy())[0])
+    valid_feature_rows = np.flatnonzero(features.notna().all(axis=1).to_numpy())
+    if not len(valid_feature_rows):
+        raise ValueError("the 17 base 15m features have no complete rows")
+    first_valid = int(valid_feature_rows[0])
     features = features.iloc[first_valid:].reset_index(drop=True)
     frame = frame.iloc[first_valid:].reset_index(drop=True)
     if len(feature_columns) != 17:
@@ -351,7 +358,7 @@ def run_ternary_gru_study(
     atr = build_features(frame)["atr_pct_14"]
     barrier = build_triple_barrier_labels(frame, atr)
     x_raw = features.to_numpy(dtype=np.float32)
-    train_end = int(len(frame) * 0.70)
+    train_end = len(frame)  # frame was already cut to the first 70% of source history
     if train_end <= SEQUENCE_LENGTH * 4:
         raise ValueError("insufficient pre-holdout rows after feature warm-up")
     results = {}
@@ -418,7 +425,8 @@ def run_ternary_gru_study(
                     for i, p in enumerate(probs):
                         direction = 1 if p[2] > p[0] else -1
                         directional, opposite = (p[2], p[0]) if direction == 1 else (p[0], p[2])
-                        if ((directional - opposite) * reward_scale
+                        if (directional > p[1] and directional > opposite
+                                and (directional - opposite) * reward_scale
                                 > ROUND_TRIP_COST + margin):
                             cost_aware[i] = direction
                     fold_models[model_name] = {
@@ -466,9 +474,7 @@ def run_ternary_gru_study(
             "pre_holdout_rows_before_feature_construction": int(cutoff),
             "excluded_validation_and_retired_holdout_rows": int(len(source) - cutoff),
             "feature_count": len(feature_columns), "feature_names": feature_columns,
-            "pre_holdout_data_sha256": hashlib.sha256(
-                frame.to_csv(index=False).encode("utf-8")
-            ).hexdigest(),
+            "pre_holdout_data_sha256": pre_holdout_frame_sha256,
         },
         "protocol": {
             "outer_folds": 3, "purge_bars": HORIZON_BARS,
