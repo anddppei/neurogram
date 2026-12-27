@@ -413,6 +413,7 @@ test('GRAMUSDT research schedules are staggered while retaining 15m cadence', ()
   const expected = {
     'gramusdt-paper-cycle': '0,15,30,45 * * * *',
     'gramusdt-funding-collection': '3,18,33,48 * * * *',
+    'gramusdt-funding-history-backfill': '7 2 * * *',
     'gramusdt-mark-price-collection': '6,21,36,51 * * * *',
     'gramusdt-open-interest-collection': '9,24,39,54 * * * *',
     'gramusdt-candle-recovery': '12,27,42,57 * * * *',
