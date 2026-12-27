@@ -1,9 +1,11 @@
 import { db, fetch } from 'sdk';
-import { asc, eq } from 'sdk/db';
+import { and, asc, eq, gte } from 'sdk/db';
 import { fundingRateSnapshots } from '../schema.js';
 import { fetchFundingRateHistory } from '../lib/okx.js';
 import { auditFundingSettlementCoverage } from '../lib/fundingSettlementAudit.js';
 import { persistFundingRates } from '../lib/shadowStore.js';
+
+const FUNDING_HISTORY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
 /**
  * Daily bounded backfill of the available OKX realized funding history.
@@ -12,6 +14,7 @@ import { persistFundingRates } from '../lib/shadowStore.js';
  */
 export default async function gramFundingHistoryBackfillTask() {
   const startedAt = new Date();
+  const snapshotWindowStart = new Date(startedAt.getTime() - FUNDING_HISTORY_WINDOW_MS).toISOString();
   const rates = await fetchFundingRateHistory({
     fetchImpl: fetch,
     limit: 400,
@@ -20,15 +23,22 @@ export default async function gramFundingHistoryBackfillTask() {
   });
   const inserted = await persistFundingRates(rates, new Date());
   const firstSnapshot = await db.select().from(fundingRateSnapshots)
-    .where(eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'))
+    .where(and(
+      eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
+      gte(fundingRateSnapshots.observedAt, snapshotWindowStart),
+    ))
     .orderBy(asc(fundingRateSnapshots.observedAt))
     .limit(1)
     .get();
+  // Bound snapshot reads to the same 90-day horizon as the realized history.
   // Include pre- and post-settlement observations. OKX's settled
   // settFundingRate belongs to the previous period, so a safe join needs
   // the snapshot transition across nextFundingTime -> fundingTime.
   const snapshots = await db.select().from(fundingRateSnapshots)
-    .where(eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'))
+    .where(and(
+      eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
+      gte(fundingRateSnapshots.observedAt, snapshotWindowStart),
+    ))
     .orderBy(asc(fundingRateSnapshots.observedAt))
     .all();
   const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots, {
