@@ -181,6 +181,7 @@ export async function fetchFundingRateHistory({
   const cutoffMs = nowMs - FUNDING_HISTORY_WINDOW_MS;
   let after = null;
   let pagesFetched = 0;
+  let duplicateFundingRecordCount = 0;
 
   for (let page = 0; page < maxPages; page++) {
     const cursor = after === null ? '' : `&after=${after}`;
@@ -195,6 +196,7 @@ export async function fetchFundingRateHistory({
     if (!payload.data.length) break;
 
     let oldestOnPage = Number.POSITIVE_INFINITY;
+    const pageFundingTimes = new Set();
     for (const row of payload.data) {
       if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
       const fundingTimeMs = Number(row.fundingTime);
@@ -214,7 +216,7 @@ export async function fetchFundingRateHistory({
         throw new Error('OKX funding record contains an invalid realizedRate or fundingRate');
       }
       const fundingTime = new Date(fundingTimeMs).toISOString();
-      byFundingTime.set(fundingTimeMs, {
+      const fundingRecord = {
         fundingId: `${INSTRUMENT}:${fundingTimeMs}`,
         symbol: SYMBOL,
         instrument: INSTRUMENT,
@@ -226,7 +228,14 @@ export async function fetchFundingRateHistory({
         formulaType: String(row.formulaType ?? 'unknown'),
         sourceHash: await sha256(row),
         rawPayload: row,
-      });
+      };
+      const prior = byFundingTime.get(fundingTimeMs);
+      if (prior && prior.sourceHash !== fundingRecord.sourceHash) {
+        throw new Error('OKX returned conflicting realized funding records for one settlement timestamp');
+      }
+      if (pageFundingTimes.has(fundingTimeMs)) duplicateFundingRecordCount += 1;
+      else if (!prior) byFundingTime.set(fundingTimeMs, fundingRecord);
+      pageFundingTimes.add(fundingTimeMs);
     }
 
     if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
@@ -236,6 +245,7 @@ export async function fetchFundingRateHistory({
   const rates = [...byFundingTime.values()].sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
   if (!rates.length) throw new Error('OKX returned no settled GRAMUSDT funding records');
   rates.pagesFetched = pagesFetched;
+  rates.duplicateFundingRecordCount = duplicateFundingRecordCount;
   rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
   return rates;
 }
