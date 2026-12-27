@@ -436,7 +436,7 @@ def run_ternary_gru_study(
                             "cost_fraction": round_trip_cost * multiplier,
                             "metrics": _trade_metrics(
                                 inference_indices, decisions, reward,
-                                ROUND_TRIP_COST * multiplier,
+                                round_trip_cost * multiplier,
                             ),
                         }
                         for multiplier in COST_STRESS_MULTIPLIERS
