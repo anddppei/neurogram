@@ -34,6 +34,7 @@ export default async function gramFundingHistoryBackfillTask() {
   const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots, {
     snapshotCoverageStartMs: firstSnapshot ? Date.parse(firstSnapshot.observedAt) : null,
     sourceDuplicateSettlementCount: rates.duplicateFundingRecordCount ?? 0,
+    sourcePaginationOverlapCount: rates.paginationOverlapCount ?? 0,
   });
   return {
     status: 'success',
