@@ -358,24 +358,37 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
         )
         best_loss, best_state, stale, best_epoch = float("inf"), None, 0, 0
         patience = int(cfg["training"]["patience"])
+        epoch_trace = []
+        early_stopping_reason = "max_epochs_reached"
         for epoch in range(int(cfg["training"]["epochs"])):
             model.train()
+            epoch_train_losses = []
             for batch_x, batch_y in loader:
                 optimizer.zero_grad(set_to_none=True)
                 loss = criterion(model(batch_x), batch_y)
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
+                epoch_train_losses.append(float(loss.detach()))
             model.eval()
             with torch.no_grad():
                 validation_loss = float(criterion(model(validation_x), validation_y))
-            if validation_loss < best_loss - 1e-5:
+            improved = validation_loss < best_loss - 1e-5
+            if improved:
                 best_loss, stale, best_epoch = validation_loss, 0, epoch + 1
                 best_state = {key: value.detach().clone() for key, value in model.state_dict().items()}
             else:
                 stale += 1
-                if stale >= patience:
-                    break
+            epoch_trace.append({
+                "epoch": epoch + 1,
+                "train_loss": float(np.mean(epoch_train_losses)),
+                "validation_loss": validation_loss,
+                "improved": bool(improved),
+                "stale_epochs": int(stale),
+            })
+            if stale >= patience:
+                early_stopping_reason = "patience_exhausted"
+                break
         if best_state is None:
             raise RuntimeError(f"Walk-forward fold {fold['fold']} produced no checkpoint")
         model.load_state_dict(best_state)
@@ -405,6 +418,9 @@ def _run_walk_forward_research(x_raw: np.ndarray, y: np.ndarray, opens: np.ndarr
             "train_target_end": int(train_targets.max()), "validation_start": fold_start,
             "validation_end_exclusive": fold_end, "scaler_fit_end_exclusive": scaler_end,
             "best_epoch": best_epoch, "best_validation_loss": best_loss,
+            "epochs_run": len(epoch_trace), "patience": patience,
+            "early_stopping_reason": early_stopping_reason,
+            "epoch_trace": epoch_trace,
             "train_loss_at_best_epoch": train_loss_at_best,
             "validation_loss_at_best_epoch": validation_loss_at_best,
             "generalization_gap_at_best_epoch": validation_loss_at_best - train_loss_at_best,
