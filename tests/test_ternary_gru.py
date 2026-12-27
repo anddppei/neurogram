@@ -6,6 +6,7 @@ import torch
 from neurogram.model import GRAMGRU, TernaryGRAMGRU
 from neurogram.ternary_gru import (
     CLASS_LABELS,
+    _class_weights,
     _classification_report,
     _correct_weighted_probabilities,
     _decision_probabilities,
@@ -93,3 +94,9 @@ def test_trade_metrics_skip_abstentions_and_ambiguous_rewards_and_stress_costs()
     stressed = _trade_metrics(indices, decisions, rewards, cost=0.002)
     assert base["trades"] == 2  # 11 overlaps 10; 15 is next eligible, but its reward is valid
     assert base["net_return"] > stressed["net_return"]
+
+
+def test_class_weights_are_fold_local_inverse_frequencies():
+    weights = _class_weights(np.array([0] * 60 + [1] * 30 + [2] * 10))
+    assert np.isclose(weights.mean(), 1.0)
+    assert weights[2] > weights[1] > weights[0]
