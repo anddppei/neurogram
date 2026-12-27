@@ -74,7 +74,7 @@ test('funding history counts duplicate rows within a page and rejects conflictin
   const item = record(nowMs - 3_600_000, '0.001');
   const rates = await fetchFundingRateHistory({
     nowMs,
-    limit: 2,
+    limit: 3,
     fetchImpl: async () => response([item, { ...item }]),
   });
   assert.equal(rates.length, 1);
@@ -83,7 +83,7 @@ test('funding history counts duplicate rows within a page and rejects conflictin
   await assert.rejects(
     fetchFundingRateHistory({
       nowMs,
-      limit: 2,
+      limit: 3,
       fetchImpl: async () => response([item, record(nowMs - 3_600_000, '0.009')]),
     }),
     /conflicting realized funding records/,
