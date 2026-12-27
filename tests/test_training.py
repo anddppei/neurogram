@@ -226,6 +226,14 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
         assert fold["generalization_gap_at_best_epoch"] == (
             fold["validation_loss_at_best_epoch"] - fold["train_loss_at_best_epoch"]
         )
+        assert fold["epochs_run"] == len(fold["epoch_trace"])
+        assert fold["epochs_run"] >= fold["best_epoch"] >= 1
+        assert fold["early_stopping_reason"] in {"patience_exhausted", "max_epochs_reached"}
+        assert fold["epoch_trace"][fold["best_epoch"] - 1]["improved"] is True
+        assert min(item["validation_loss"] for item in fold["epoch_trace"]) == pytest.approx(
+            fold["best_validation_loss"]
+        )
+        assert fold["epoch_trace"][-1]["stale_epochs"] >= 0
         ablation = fold["multi_timeframe_ablation"]
         assert ablation["method"] == "fold_local_zero_at_training_mean_inference_ablation"
         assert set(ablation["groups"]) == {"1H", "4H"}
