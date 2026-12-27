@@ -163,7 +163,7 @@ def build_seed_comparison_summary(snapshot: dict, results: list[dict],
         per_seed.append({
             "run_id": item.get("run_id"),
             "seed": expected_seed,
-            "dataset_sha256": item.get("dataset_sha256"),
+            "dataset_sha256": item.get("dataset_sha256") or item.get("data_sha256"),
             "effective_config_sha256": item.get("effective_config_sha256"),
             "history_coverage": item.get("history_coverage"),
             "validation_metrics": metrics,
