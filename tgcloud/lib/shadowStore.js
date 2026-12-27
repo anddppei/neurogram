@@ -1,10 +1,12 @@
 import { db } from 'sdk';
 import { and, asc, desc, eq, gte, lte } from 'sdk/db';
 import { resolveOpenInterestStorageId } from './okx.js';
+import { validateContiguousCandleBatch } from './candleRecovery.js';
 import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestRecoveryState, openInterestSamples, shadowEvents, shadowForecasts, systemRuns } from '../schema.js';
 
 export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   if (!Array.isArray(candles) || candles.length === 0) return 0;
+  validateContiguousCandleBatch(candles);
   const ordered = [...candles].sort((a, b) => a.openTimeMs - b.openTimeMs);
   const first = ordered[0].openTime;
   const last = ordered[ordered.length - 1].openTime;
@@ -100,9 +102,21 @@ export async function persistClosedCandles(candles, retrievedAt = new Date()) {
   return inserted;
 }
 
-export async function getNextCandleRecovery() {
-  return db.select().from(candleRecoveryState)
+export async function getNextCandleRecovery(now = new Date()) {
+  const pending = await db.select().from(candleRecoveryState)
     .where(eq(candleRecoveryState.status, 'pending'))
+    .orderBy(asc(candleRecoveryState.updatedAt))
+    .limit(1).get();
+  if (pending) return pending;
+
+  // Empty OKX pages are treated as transient stalls. Retry at most once per
+  // hour while preserving the cursor; each failed retry refreshes updatedAt.
+  const retryBefore = new Date(now.getTime() - 60 * 60 * 1000);
+  return db.select().from(candleRecoveryState)
+    .where(and(
+      eq(candleRecoveryState.status, 'stalled'),
+      lte(candleRecoveryState.updatedAt, retryBefore),
+    ))
     .orderBy(asc(candleRecoveryState.updatedAt))
     .limit(1).get();
 }

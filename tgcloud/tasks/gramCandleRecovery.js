@@ -1,5 +1,6 @@
 import { fetch } from 'sdk';
 import { fetchHistoricalClosedCandles } from '../lib/okx.js';
+import { validateCandleRecoveryPage } from '../lib/candleRecovery.js';
 import {
   getNextCandleRecovery,
   persistClosedCandles,
@@ -52,12 +53,10 @@ export default async function gramCandleRecoveryTask() {
     };
   }
 
+  const page = validateCandleRecoveryPage(candles, { afterMs: cursorMs, targetMs });
   const oldest = candles[0];
-  if (oldest.openTimeMs >= cursorMs) {
-    throw new Error('OKX historical candle recovery cursor did not move backward');
-  }
   const inserted = await persistClosedCandles(candles, new Date());
-  const complete = oldest.openTimeMs <= targetMs;
+  const complete = page.complete;
   await updateCandleRecovery({
     recoveryId: recovery.recoveryId,
     cursorOpenTime: oldest.openTime,
