@@ -232,14 +232,14 @@ export async function fetchFundingRateHistory({
         rawPayload: row,
       };
       const prior = byFundingTime.get(fundingTimeMs);
-      if (prior) {
-        if (prior.sourceHash !== fundingRecord.sourceHash) {
-          throw new Error('OKX returned conflicting realized funding records for one settlement timestamp');
-        }
-        duplicateFundingRecordCount += 1;
-      } else {
-        byFundingTime.set(fundingTimeMs, fundingRecord);
+      if (prior && prior.sourceHash !== fundingRecord.sourceHash) {
+        throw new Error('OKX returned conflicting realized funding records for one settlement timestamp');
       }
+      if (pageFundingTimes.has(fundingTimeMs)) duplicateFundingRecordCount += 1;
+      else if (seenFundingTimes.has(fundingTimeMs)) paginationOverlapCount += 1;
+      else if (!prior) byFundingTime.set(fundingTimeMs, fundingRecord);
+      pageFundingTimes.add(fundingTimeMs);
+      seenFundingTimes.add(fundingTimeMs);
     }
 
     if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
