@@ -122,3 +122,17 @@ test('does not join settled rate directly to the upcoming fundingTime without a 
   assert.equal(audit.unmappedSettledSnapshotCount, 1);
   assert.equal(audit.snapshotCoverageComplete, false);
 });
+
+test('reports pagination overlaps without treating them as duplicate settlements', () => {
+  const audit = auditFundingSettlementCoverage(
+    [{ fundingTime: at(0), realizedRate: 0.001 }],
+    [
+      { fundingTime: at(0), nextFundingTime: at(4), observedAt: at(-1), settState: 'processing' },
+      { fundingTime: at(4), nextFundingTime: at(8), observedAt: at(0.1), settFundingRate: 0.001, settState: 'settled' },
+    ],
+    { sourcePaginationOverlapCount: 1 },
+  );
+  assert.equal(audit.sourcePaginationOverlapCount, 1);
+  assert.equal(audit.duplicateSettlementCount, 0);
+  assert.equal(audit.snapshotCoverageComplete, true);
+});
