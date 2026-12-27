@@ -159,10 +159,22 @@ def _classification_report(y_true: np.ndarray, probabilities: np.ndarray) -> dic
     class_indices = np.searchsorted(CLASS_LABELS, y_true)
     one_hot = np.eye(3)[class_indices]
     brier = float(np.mean(np.sum((probabilities - one_hot) ** 2, axis=1)))
+    accuracy = float(np.mean(predicted == y_true))
+    confidence = probabilities.max(axis=1)
+    bin_ids = np.minimum((confidence * 10).astype(int), 9)
+    ece = 0.0
+    for bin_id in range(10):
+        mask = bin_ids == bin_id
+        if mask.any():
+            ece += float(mask.mean()) * abs(
+                float(confidence[mask].mean())
+                - float((predicted[mask] == y_true[mask]).mean())
+            )
     return {
-        "accuracy": float(np.mean(predicted == y_true)),
+        "accuracy": accuracy,
         "brier_score": brier,
         "log_loss": float(log_loss(class_indices, probabilities, labels=[0, 1, 2])),
+        "expected_calibration_error_top_label_10_bins": float(ece),
         "confusion_matrix_down_neutral_up": confusion_matrix(
             y_true, predicted, labels=list(CLASS_LABELS)
         ).tolist(),
@@ -448,6 +460,11 @@ def run_ternary_gru_study(
                         np.sum(np.isnan(reward[fold["validation_targets"]]))
                     ) if variant == "triple_barrier" else 0,
                     "models": fold_models,
+                    "no_signal_reference": {
+                        "trades": 0, "net_return": 0.0,
+                        "profit_factor": 0.0, "max_drawdown": 0.0,
+                        "interpretation": "always flat; not a profitability claim",
+                    },
                     "validation_rows": int(len(fold["validation_targets"])),
                     "inference_rows": int(len(inference_indices)),
                     "low_sample_warning": {
