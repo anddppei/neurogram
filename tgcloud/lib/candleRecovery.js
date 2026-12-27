@@ -60,8 +60,8 @@ export function validateContiguousCandleBatch(candles) {
   const ordered = [...candles].sort((a, b) => a.openTimeMs - b.openTimeMs);
   for (let index = 0; index < ordered.length; index += 1) {
     const openTimeMs = ordered[index]?.openTimeMs;
-    if (!Number.isSafeInteger(openTimeMs) || openTimeMs <= 0) {
-      throw new TypeError('candle batch contains an invalid timestamp');
+    if (!Number.isSafeInteger(openTimeMs) || openTimeMs <= 0 || openTimeMs % BAR_MS !== 0) {
+      throw new TypeError('candle batch contains an invalid or unaligned timestamp');
     }
     if (index > 0) {
       const delta = openTimeMs - ordered[index - 1].openTimeMs;
