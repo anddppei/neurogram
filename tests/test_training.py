@@ -226,6 +226,13 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
         assert fold["generalization_gap_at_best_epoch"] == (
             fold["validation_loss_at_best_epoch"] - fold["train_loss_at_best_epoch"]
         )
+        assert fold["epoch_selection_method"] == (
+            "purged_chronological_inner_validation_then_outer_train_refit"
+        )
+        assert fold["outer_validation_used_for_early_stopping"] is False
+        assert fold["epoch_selection_validation_start"] < fold["validation_start"]
+        assert fold["epoch_selection_train_targets"] > 0
+        assert fold["epoch_selection_validation_targets"] > 0
         ablation = fold["multi_timeframe_ablation"]
         assert ablation["method"] == "fold_local_zero_at_training_mean_inference_ablation"
         assert set(ablation["groups"]) == {"1H", "4H"}
