@@ -20,6 +20,7 @@ from sklearn.preprocessing import StandardScaler
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from .config import load_config
 from .features import build_features
 from .fusion import build_fusion_features
 from .label_study import (
@@ -27,7 +28,6 @@ from .label_study import (
     COST_STRESS_MULTIPLIERS,
     HORIZON_BARS,
     PROBABILITY_THRESHOLD,
-    ROUND_TRIP_COST,
     build_triple_barrier_labels,
 )
 from .model import TernaryGRAMGRU
@@ -323,6 +323,23 @@ def run_ternary_gru_study(
     path = Path(data_path)
     if not path.is_file():
         raise ValueError("GRAMUSDT candle CSV does not exist")
+    cfg = load_config()
+    if (cfg["market"]["symbol"] != "GRAMUSDT"
+            or cfg["market"]["interval"] != "15m"
+            or cfg["market"]["exchange"] != "okx"
+            or cfg["evaluation"]["paper_only"] is not True):
+        raise ValueError("ternary research is locked to paper-only GRAMUSDT 15m on OKX")
+    if (int(cfg["labels"]["horizon_bars"]) != HORIZON_BARS
+            or int(cfg["training"]["sequence_length"]) != SEQUENCE_LENGTH):
+        raise ValueError("config horizon/sequence length differs from the frozen experiment")
+    round_trip_cost = 2 * (
+        float(cfg["evaluation"]["fee_rate_per_side"])
+        + float(cfg["evaluation"]["slippage_rate_per_side"])
+    )
+    min_net_edge = float(cfg["labels"].get("min_net_edge", 0.0))
+    neutral_hurdle = max(
+        float(cfg["labels"]["neutral_band"]), round_trip_cost + min_net_edge
+    )
     source = pd.read_csv(path, parse_dates=["open_time"])
     required = {"open_time", "open", "high", "low", "close", "volume"}
     if not required.issubset(source.columns) or len(source) < 3000:
@@ -364,7 +381,6 @@ def run_ternary_gru_study(
     if len(feature_columns) != 17:
         raise ValueError(f"expected exactly 17 base 15m features, found {len(feature_columns)}")
 
-    neutral_hurdle = max(0.001, ROUND_TRIP_COST + 0.0005)
     fixed = _fixed_horizon_targets(frame, neutral_hurdle)
     atr = build_features(frame)["atr_pct_14"]
     barrier = build_triple_barrier_labels(frame, atr)
@@ -413,11 +429,11 @@ def run_ternary_gru_study(
                                           ("multinomial_logistic", logistic_inference)):
                     decisions = _decision_probabilities(probs, PROBABILITY_THRESHOLD)
                     fixed_metrics = _trade_metrics(
-                        inference_indices, decisions, reward, ROUND_TRIP_COST
+                        inference_indices, decisions, reward, round_trip_cost
                     )
                     stress = {
                         f"{multiplier:.1f}x": {
-                            "cost_fraction": ROUND_TRIP_COST * multiplier,
+                            "cost_fraction": round_trip_cost * multiplier,
                             "metrics": _trade_metrics(
                                 inference_indices, decisions, reward,
                                 ROUND_TRIP_COST * multiplier,
@@ -435,7 +451,7 @@ def run_ternary_gru_study(
                         directional, opposite = (p[2], p[0]) if direction == 1 else (p[0], p[2])
                         if (directional > p[1] and directional > opposite
                                 and (directional - opposite) * reward_scale
-                                > ROUND_TRIP_COST + margin):
+                                > round_trip_cost + margin):
                             cost_aware[i] = direction
                     fold_models[model_name] = {
                         "classification": (gru_classification if model_name == "gru16"
@@ -444,7 +460,7 @@ def run_ternary_gru_study(
                         "abstention_rate": float(np.mean(decisions == 0)),
                         "cost_stress": stress,
                         "cost_aware_gate": _trade_metrics(
-                            inference_indices, cost_aware, reward, ROUND_TRIP_COST
+                            inference_indices, cost_aware, reward, round_trip_cost
                         ),
                         "cost_aware_reward_scale_training_only": reward_scale,
                         "cost_aware_uncertainty_margin_training_only": margin,
@@ -501,6 +517,8 @@ def run_ternary_gru_study(
             },
             "classes": ["DOWN", "NEUTRAL", "UP"],
             "fixed_horizon_neutral_hurdle": neutral_hurdle,
+            "round_trip_cost_fraction": round_trip_cost,
+            "minimum_net_edge": min_net_edge,
             "triple_barrier": {
                 "distance": f"{ATR_MULTIPLIER} * decision-time ATR(14)",
                 "vertical_horizon_bars": HORIZON_BARS,
