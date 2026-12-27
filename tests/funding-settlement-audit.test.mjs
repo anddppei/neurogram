@@ -37,8 +37,8 @@ test('reports missing snapshots and settled-rate disagreements without imputing 
     { fundingTime: at(0), realizedRate: 0.001 },
     { fundingTime: at(4), realizedRate: 0.002 },
   ], [
-    { fundingTime: at(0), settFundingRate: 0.001, settState: 'settled' },
-    { fundingTime: at(4), settFundingRate: 0.009, settState: 'settled' },
+    { fundingTime: at(0), observedAt: at(0), settFundingRate: 0.001, settState: 'settled' },
+    { fundingTime: at(4), observedAt: at(4), settFundingRate: 0.009, settState: 'settled' },
   ]);
   assert.equal(audit.missingSnapshotCount, 0);
   assert.equal(audit.snapshotRateMismatchCount, 1);
@@ -52,7 +52,7 @@ test('reports missing snapshots and duplicate settlements', () => {
     { fundingTime: at(0), realizedRate: 0.001 },
     { fundingTime: at(4), realizedRate: 0.002 },
   ], [
-    { fundingTime: at(0), settFundingRate: 0.001, settState: 'settled' },
+    { fundingTime: at(0), observedAt: at(0), settFundingRate: 0.001, settState: 'settled' },
   ]);
   assert.equal(audit.duplicateSettlementCount, 1);
   assert.equal(audit.missingSnapshotCount, 1);
@@ -62,4 +62,19 @@ test('reports missing snapshots and duplicate settlements', () => {
 test('rejects invalid settlement records and tolerance', () => {
   assert.throws(() => auditFundingSettlementCoverage([{ fundingTime: 'bad', realizedRate: 0 }], []), /invalid realized/);
   assert.throws(() => auditFundingSettlementCoverage([], [], { rateTolerance: -1 }), /rateTolerance/);
+});
+
+
+test('does not count settlements before snapshot collection began as missing', () => {
+  const audit = auditFundingSettlementCoverage([
+    { fundingTime: at(0), realizedRate: 0.001 },
+    { fundingTime: at(4), realizedRate: 0.002 },
+    { fundingTime: at(8), realizedRate: 0.003 },
+  ], [
+    { fundingTime: at(8), observedAt: at(6), settFundingRate: 0.003, settState: 'settled' },
+  ], { snapshotCoverageStartMs: 6 * HOUR });
+  assert.equal(audit.excludedBeforeSnapshotCoverageCount, 2);
+  assert.equal(audit.eligibleSettlementCount, 1);
+  assert.equal(audit.missingSnapshotCount, 0);
+  assert.equal(audit.snapshotCoverageComplete, true);
 });
