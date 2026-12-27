@@ -8,12 +8,15 @@ function timestampMs(value, explicitMs) {
   return Number.isSafeInteger(ms) && ms > 0 ? ms : null;
 }
 
-export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10, snapshotCoverageStartMs = null } = {}) {
+export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10, snapshotCoverageStartMs = null, sourceDuplicateSettlementCount = 0 } = {}) {
   if (!Array.isArray(settlements) || !Array.isArray(snapshots)) {
     throw new TypeError('settlements and snapshots must be arrays');
   }
   if (!Number.isFinite(rateTolerance) || rateTolerance < 0) {
     throw new RangeError('rateTolerance must be a non-negative finite number');
+  }
+  if (!Number.isSafeInteger(sourceDuplicateSettlementCount) || sourceDuplicateSettlementCount < 0) {
+    throw new RangeError('sourceDuplicateSettlementCount must be a non-negative safe integer');
   }
 
   const ordered = settlements.map((row) => {
@@ -102,7 +105,8 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
   const observedIntervalsMs = [...intervalCounts.keys()].sort((a, b) => a - b);
   return {
     settlementCount: unique.length,
-    duplicateSettlementCount: duplicateSettlementTimes.length,
+    duplicateSettlementCount: duplicateSettlementTimes.length + sourceDuplicateSettlementCount,
+    sourceDuplicateSettlementCount,
     snapshotCoverageStart: coverageStartMs === null ? null : new Date(coverageStartMs).toISOString(),
     snapshotCoverageAvailable: coverageStartMs !== null,
     eligibleSettlementCount: eligibleSettlements.length,
@@ -124,7 +128,7 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
       && eligibleSettlements.length > 0
       && missingSnapshotFundingTimes.length === 0
       && snapshotRateMismatchCount === 0
-      && duplicateSettlementTimes.length === 0,
+      && duplicateSettlementTimes.length + sourceDuplicateSettlementCount === 0,
     cadenceAssumption: 'none; observed settlement intervals are reported without enforcing a fixed schedule',
     fundingPnlEnabled: false,
   };
