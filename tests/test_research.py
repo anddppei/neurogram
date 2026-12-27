@@ -104,7 +104,7 @@ def test_seed_comparison_summary_reports_validation_metrics_only():
             "run_id": f"run-{seed}",
             "training_seed": seed,
             "dataset_snapshot_sha256": "a" * 64,
-            "dataset_sha256": f"{seed:064x}",
+            "data_sha256": f"{seed:064x}",
             "effective_config_sha256": f"{seed + 1:064x}",
             "history_coverage": {"status": "complete", "coverage_ratio": 0.99},
             "validation": {
@@ -137,6 +137,7 @@ def test_seed_comparison_summary_reports_validation_metrics_only():
     assert summary["champion_activated"] is False
     assert summary["real_orders_enabled"] is False
     assert len(summary["runs"]) == 3
+    assert [row["dataset_sha256"] for row in summary["runs"]] == [f"{seed:064x}" for seed in [42, 123, 2026]]
     assert summary["validation_aggregate"]["accuracy"]["median"] == pytest.approx(0.54)
     assert summary["validation_aggregate"]["accuracy"]["minimum"] == pytest.approx(0.52)
     assert summary["validation_aggregate"]["accuracy"]["maximum"] == pytest.approx(0.56)
