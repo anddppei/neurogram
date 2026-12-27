@@ -38,3 +38,14 @@ test('daily backfill reports realized settlement snapshot audit without enabling
   assert.match(source, /realOrdersEnabled:\s*false/);
   assert.match(source, /forecastCreation:\s*'disabled'/);
 });
+
+
+test('funding snapshot audit reads are bounded to the same 90-day history window', async () => {
+  const source = await readFile(
+    new URL('../tgcloud/tasks/gramFundingHistoryBackfill.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /FUNDING_HISTORY_WINDOW_MS = 90 \* 24 \* 60 \* 60 \* 1000/);
+  assert.equal((source.match(/gte\(fundingRateSnapshots\.observedAt, snapshotWindowStart\)/g) ?? []).length, 2);
+  assert.match(source, /snapshotCoverageStartMs: firstSnapshot/);
+});
