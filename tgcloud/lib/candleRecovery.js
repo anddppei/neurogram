@@ -46,3 +46,32 @@ export function validateCandleRecoveryPage(candles, { afterMs, targetMs }) {
     candleCount: ordered.length,
   };
 }
+
+
+/**
+ * Validate a complete ascending or descending 15m candle batch before any
+ * persistence path can accept it. Sorting is performed on a copy; duplicates
+ * and internal gaps fail closed.
+ */
+export function validateContiguousCandleBatch(candles) {
+  if (!Array.isArray(candles) || candles.length === 0) {
+    throw new TypeError('candle batch must contain candles');
+  }
+  const ordered = [...candles].sort((a, b) => a.openTimeMs - b.openTimeMs);
+  for (let index = 0; index < ordered.length; index += 1) {
+    const openTimeMs = ordered[index]?.openTimeMs;
+    if (!Number.isSafeInteger(openTimeMs) || openTimeMs <= 0) {
+      throw new TypeError('candle batch contains an invalid timestamp');
+    }
+    if (index > 0) {
+      const delta = openTimeMs - ordered[index - 1].openTimeMs;
+      if (delta === 0) throw new Error('candle batch contains duplicate timestamps');
+      if (delta !== BAR_MS) throw new Error('candle batch contains an internal 15m gap');
+    }
+  }
+  return {
+    candleCount: ordered.length,
+    oldestOpenTimeMs: ordered[0].openTimeMs,
+    newestOpenTimeMs: ordered[ordered.length - 1].openTimeMs,
+  };
+}
