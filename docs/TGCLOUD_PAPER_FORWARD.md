@@ -49,6 +49,12 @@ The compact GRU-16 candidate is now exported as an offline research artifact (ca
 The GitHub repository currently contains the code only. A successful GitHub CI run does not mean TGCloud deployment, migration, or scheduled execution has occurred.
 
 
+## Paper-forward metrics query window
+
+The Mini App paper-forward metrics endpoint evaluates a rolling 90-day window. Each request filters inference observations, last-price candles, realized funding records, and mark-price candles at the database query boundary before loading them into the evaluator. This bounds the working set as the append-only journal grows.
+
+This is a reporting window only: no candle, observation, funding, mark-price, forecast, or event rows are deleted or rewritten. Older records remain available for offline research and audit. The response includes the exact window start and evaluation timestamp and explicitly identifies the metric scope as rolling, so it must not be mistaken for an all-time result. Funding-adjusted PnL remains withheld under the existing settlement-cadence verification rule.
+
 ## Candidate parity status — 2026-12-25
 
 - Latest compact GRU-16 candidate SHA-256: `e3df98d109178508a9908a99916f6e648c63140047b7917c7866fffa48f5985e`.
