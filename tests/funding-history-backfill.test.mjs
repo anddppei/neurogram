@@ -25,3 +25,16 @@ test('daily backfill requests bounded full available history and persists idempo
   assert.match(source, /realOrdersEnabled:\s*false/);
   assert.match(source, /forecastCreation:\s*'disabled'/);
 });
+
+
+test('daily backfill reports realized settlement snapshot audit without enabling PnL', async () => {
+  const source = await readFile(
+    new URL('../tgcloud/tasks/gramFundingHistoryBackfill.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /fundingRateSnapshots/);
+  assert.match(source, /auditFundingSettlementCoverage\(rates, snapshots\)/);
+  assert.match(source, /fundingSettlementAudit/);
+  assert.match(source, /realOrdersEnabled:\s*false/);
+  assert.match(source, /forecastCreation:\s*'disabled'/);
+});
