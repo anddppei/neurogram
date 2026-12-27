@@ -183,6 +183,7 @@ export async function fetchFundingRateHistory({
   let pagesFetched = 0;
   let duplicateFundingRecordCount = 0;
   let paginationOverlapCount = 0;
+  let paginationStopReason = 'max_pages_reached';
   const seenFundingTimes = new Set();
 
   for (let page = 0; page < maxPages; page++) {
@@ -195,7 +196,10 @@ export async function fetchFundingRateHistory({
       throw new Error(`OKX funding history API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
     }
     pagesFetched += 1;
-    if (!payload.data.length) break;
+    if (!payload.data.length) {
+      paginationStopReason = 'empty_page';
+      break;
+    }
 
     let oldestOnPage = Number.POSITIVE_INFINITY;
     const pageFundingTimes = new Set();
@@ -242,7 +246,22 @@ export async function fetchFundingRateHistory({
       seenFundingTimes.add(fundingTimeMs);
     }
 
-    if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
+    if (oldestOnPage <= cutoffMs) {
+      paginationStopReason = 'cutoff_reached';
+      break;
+    }
+    if (payload.data.length < limit) {
+      paginationStopReason = 'short_page';
+      break;
+    }
+    if (after !== null && oldestOnPage >= Number(after)) {
+      paginationStopReason = 'cursor_stalled';
+      break;
+    }
+    if (page === maxPages - 1) {
+      paginationStopReason = 'max_pages_reached';
+      break;
+    }
     after = String(oldestOnPage);
   }
 
@@ -251,6 +270,9 @@ export async function fetchFundingRateHistory({
   rates.pagesFetched = pagesFetched;
   rates.duplicateFundingRecordCount = duplicateFundingRecordCount;
   rates.paginationOverlapCount = paginationOverlapCount;
+  rates.paginationStopReason = paginationStopReason;
+  rates.paginationComplete = !['max_pages_reached', 'cursor_stalled'].includes(paginationStopReason);
+  rates.maxPagesReached = paginationStopReason === 'max_pages_reached';
   rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
   return rates;
 }
