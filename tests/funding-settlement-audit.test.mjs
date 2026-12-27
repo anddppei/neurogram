@@ -79,3 +79,14 @@ test('does not count settlements before snapshot collection began as missing', (
   assert.equal(audit.missingSnapshotCount, 0);
   assert.equal(audit.snapshotCoverageComplete, true);
 });
+
+test('includes duplicate rows detected by the OKX history fetcher', () => {
+  const audit = auditFundingSettlementCoverage(
+    [{ fundingTime: at(0), realizedRate: 0.001 }],
+    [{ fundingTime: at(0), observedAt: at(0), settFundingRate: 0.001, settState: 'settled' }],
+    { sourceDuplicateSettlementCount: 2 },
+  );
+  assert.equal(audit.duplicateSettlementCount, 2);
+  assert.equal(audit.sourceDuplicateSettlementCount, 2);
+  assert.equal(audit.snapshotCoverageComplete, false);
+});
