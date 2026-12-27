@@ -8,7 +8,7 @@ function timestampMs(value, explicitMs) {
   return Number.isSafeInteger(ms) && ms > 0 ? ms : null;
 }
 
-export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10 } = {}) {
+export function auditFundingSettlementCoverage(settlements, snapshots, { rateTolerance = 1e-10, snapshotCoverageStartMs = null } = {}) {
   if (!Array.isArray(settlements) || !Array.isArray(snapshots)) {
     throw new TypeError('settlements and snapshots must be arrays');
   }
@@ -51,6 +51,19 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
     intervalCounts.set(intervalMs, (intervalCounts.get(intervalMs) ?? 0) + 1);
   }
 
+  if (snapshotCoverageStartMs !== null
+      && (!Number.isSafeInteger(snapshotCoverageStartMs) || snapshotCoverageStartMs <= 0)) {
+    throw new RangeError('snapshotCoverageStartMs must be a positive safe integer or null');
+  }
+  const inferredCoverageStart = snapshots
+    .map((row) => Date.parse(row?.observedAt))
+    .filter((value) => Number.isSafeInteger(value) && value > 0)
+    .reduce((earliest, value) => earliest === null || value < earliest ? value : earliest, null);
+  const coverageStartMs = snapshotCoverageStartMs ?? inferredCoverageStart;
+  const eligibleSettlements = coverageStartMs === null
+    ? []
+    : unique.filter((row) => row.timeMs >= coverageStartMs);
+
   const settledSnapshots = new Map();
   let processingSnapshotCount = 0;
   for (const row of snapshots) {
@@ -73,7 +86,7 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
   let snapshotRateMismatchCount = 0;
   const missingSnapshotFundingTimes = [];
   const mismatchedSnapshotFundingTimes = [];
-  for (const settlement of unique) {
+  for (const settlement of eligibleSettlements) {
     const matches = settledSnapshots.get(settlement.timeMs) ?? [];
     if (!matches.length) {
       missingSnapshotFundingTimes.push(new Date(settlement.timeMs).toISOString());
@@ -90,6 +103,10 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
   return {
     settlementCount: unique.length,
     duplicateSettlementCount: duplicateSettlementTimes.length,
+    snapshotCoverageStart: coverageStartMs === null ? null : new Date(coverageStartMs).toISOString(),
+    snapshotCoverageAvailable: coverageStartMs !== null,
+    eligibleSettlementCount: eligibleSettlements.length,
+    excludedBeforeSnapshotCoverageCount: unique.length - eligibleSettlements.length,
     intervalCount: intervals.length,
     observedIntervalsMs,
     intervalCounts: Object.fromEntries([...intervalCounts.entries()].sort((a, b) => a[0] - b[0])),
@@ -103,7 +120,8 @@ export function auditFundingSettlementCoverage(settlements, snapshots, { rateTol
     missingSnapshotFundingTimes,
     snapshotRateMismatchCount,
     mismatchedSnapshotFundingTimes,
-    snapshotCoverageComplete: unique.length > 0
+    snapshotCoverageComplete: coverageStartMs !== null
+      && eligibleSettlements.length > 0
       && missingSnapshotFundingTimes.length === 0
       && snapshotRateMismatchCount === 0
       && duplicateSettlementTimes.length === 0,
