@@ -52,6 +52,15 @@ For both models and both label variants:
 
 The probability threshold is an observation policy, not a validated production threshold. If class-weight correction is used, document and test the correction for all three classes.
 
+### Reproducibility across random seeds
+
+- Run the exact frozen experiment with seeds `42`, `123`, and `2026`.
+- Download the GRAMUSDT 15m archive once per comparison run and reuse that exact CSV for all three seeds; do not independently download data per seed.
+- Record the pre-holdout data SHA-256 in every report and require exact equality across seeds before comparing outcomes.
+- Change only the random seed. Keep folds, features, labels, model architecture, optimizer, threshold, cost assumptions, and all other settings identical.
+- Report every seed separately and summarize the distribution across seeds. Do not select the best seed, discard an unfavorable seed, or treat seed-averaged results as independent market observations.
+- The three seeds are a limited reproducibility/sensitivity check, not three independent out-of-sample samples and not a promotion gate.
+
 ### Execution and reporting
 
 - Decision after a 15m candle closes; enter at the next candle open; exit at the configured horizon or first barrier event, as applicable.
