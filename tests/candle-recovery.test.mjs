@@ -89,7 +89,7 @@ test('persistence batch validator rejects internal gaps and duplicate timestamps
 
 test('persistence batch validator rejects invalid timestamps', async () => {
   const { validateContiguousCandleBatch } = await import('../tgcloud/lib/candleRecovery.js');
-  assert.throws(() => validateContiguousCandleBatch([candle(0)]), /invalid timestamp/);
+  assert.throws(() => validateContiguousCandleBatch([candle(0)]), /invalid or unaligned timestamp/);
 });
 
 
@@ -97,4 +97,13 @@ test('closed candle persistence invokes continuity validation before database wr
   const source = await readFile(new URL('../tgcloud/lib/shadowStore.js', import.meta.url), 'utf8');
   assert.match(source, /import \{ validateContiguousCandleBatch \} from '\.\/candleRecovery\.js'/);
   assert.match(source, /validateContiguousCandleBatch\(candles\);[\s\S]*?const latestStored/);
+});
+
+
+test('persistence batch validator rejects off-grid 15m timestamps', async () => {
+  const { validateContiguousCandleBatch } = await import('../tgcloud/lib/candleRecovery.js');
+  assert.throws(
+    () => validateContiguousCandleBatch([candle(BAR_MS + 1)]),
+    /invalid or unaligned timestamp/,
+  );
 });
