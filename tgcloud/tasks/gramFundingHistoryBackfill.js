@@ -1,5 +1,5 @@
 import { db, fetch } from 'sdk';
-import { and, asc, eq, gte, lte } from 'sdk/db';
+import { asc, eq } from 'sdk/db';
 import { fundingRateSnapshots } from '../schema.js';
 import { fetchFundingRateHistory } from '../lib/okx.js';
 import { auditFundingSettlementCoverage } from '../lib/fundingSettlementAudit.js';
@@ -24,12 +24,12 @@ export default async function gramFundingHistoryBackfillTask() {
     .orderBy(asc(fundingRateSnapshots.observedAt))
     .limit(1)
     .get();
+  // Include pre- and post-settlement observations. OKX's settled
+  // settFundingRate belongs to the previous period, so a safe join needs
+  // the snapshot transition across nextFundingTime -> fundingTime.
   const snapshots = await db.select().from(fundingRateSnapshots)
-    .where(and(
-      eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'),
-      gte(fundingRateSnapshots.fundingTime, rates[0].fundingTime),
-      lte(fundingRateSnapshots.fundingTime, rates[rates.length - 1].fundingTime),
-    ))
+    .where(eq(fundingRateSnapshots.instrument, 'GRAM-USDT-SWAP'))
+    .orderBy(asc(fundingRateSnapshots.observedAt))
     .all();
   const fundingSettlementAudit = auditFundingSettlementCoverage(rates, snapshots, {
     snapshotCoverageStartMs: firstSnapshot ? Date.parse(firstSnapshot.observedAt) : null,
