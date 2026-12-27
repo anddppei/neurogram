@@ -230,8 +230,9 @@ def test_walk_forward_research_runs_fold_local_scalers_and_baseline():
         assert fold["epochs_run"] >= fold["best_epoch"] >= 1
         assert fold["early_stopping_reason"] in {"patience_exhausted", "max_epochs_reached"}
         assert fold["epoch_trace"][fold["best_epoch"] - 1]["improved"] is True
-        assert min(item["validation_loss"] for item in fold["epoch_trace"]) == pytest.approx(
-            fold["best_validation_loss"]
+        assert np.isclose(
+            min(item["validation_loss"] for item in fold["epoch_trace"]),
+            fold["best_validation_loss"],
         )
         assert fold["epoch_trace"][-1]["stale_epochs"] >= 0
         ablation = fold["multi_timeframe_ablation"]
