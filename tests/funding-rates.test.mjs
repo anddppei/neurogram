@@ -108,3 +108,22 @@ test('funding history counts identical duplicates across page boundaries', async
   assert.equal(rates.duplicateFundingRecordCount, 1);
   assert.equal(rates.pagesFetched, 3);
 });
+
+test('counts identical funding rows repeated across pagination pages', async () => {
+  const nowMs = 1_800_000_000_000;
+  const times = [nowMs - 3_600_000, nowMs - 7_200_000, nowMs - 10_800_000];
+  const pages = [
+    [record(times[0]), record(times[1])],
+    [record(times[1]), record(times[2])],
+  ];
+  let page = 0;
+  const rates = await fetchFundingRateHistory({
+    nowMs,
+    limit: 2,
+    maxPages: 2,
+    fetchImpl: async () => response(pages[page++]),
+  });
+  assert.equal(rates.length, 3);
+  assert.equal(rates.duplicateFundingRecordCount, 1);
+  assert.equal(rates.pagesFetched, 2);
+});
