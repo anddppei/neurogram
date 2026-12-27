@@ -153,7 +153,11 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
                 "quote_volume": item[7],
             })
 
-        if page_oldest is None or page_oldest <= start_ms:
+        if page_oldest is None:
+            break
+        if cursor is not None and page_oldest >= cursor:
+            raise RuntimeError("OKX history pagination did not move strictly backwards")
+        if page_oldest <= start_ms:
             break
         if page_oldest in seen_cursors:
             raise RuntimeError("OKX history pagination stopped advancing")
