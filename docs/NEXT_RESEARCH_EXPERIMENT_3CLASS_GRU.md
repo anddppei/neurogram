@@ -13,7 +13,7 @@ The 2026-12-27 nested walk-forward run (Research #103, code SHA `a5e5f1ea8fa698d
 - Compact base-15m GRU16: -12.93%, -4.99%, and -9.45%. This is less negative on average, but still loses in every fold.
 - In the existing binary target, neutral/low-magnitude outcomes are removed from training. At inference, the binary posterior is therefore conditional on the retained directional sample; it does not explicitly estimate the probability that a bar is neutral or not worth trading.
 
-A separate three-class LogisticRegression study provides a useful but weak hypothesis: fixed-horizon ternary labels produced positive after-cost fold returns with 15, 32, and 10 trades (57 total), while the triple-barrier variant produced zero trades in two folds and one in the third. The fixed-horizon sample is too small to establish an edge, and this result is not independent OOS evidence. It does justify testing whether a GRU can learn an explicit neutral/abstain class rather than forcing every observation into up or down.
+A separate three-class LogisticRegression study provides a weak hypothesis: fixed-horizon ternary labels produced positive after-cost fold returns with 15, 32, and 10 trades (57 total), while the triple-barrier variant produced zero trades in two folds and one in the third. The ternary study used a different source-data hash from Research #103 and is not an apples-to-apples comparison with the current GRU run. Its 57 trades are a small sample, it evaluated LogisticRegression rather than GRU, and the result is not independent OOS evidence. Treat it only as motivation for a fresh, controlled experiment—not as evidence that ternary labels are superior.
 
 ## Frozen experiment design
 
