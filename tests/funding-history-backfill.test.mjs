@@ -33,7 +33,7 @@ test('daily backfill reports realized settlement snapshot audit without enabling
     'utf8',
   );
   assert.match(source, /fundingRateSnapshots/);
-  assert.match(source, /auditFundingSettlementCoverage\(rates, snapshots\)/);
+  assert.match(source, /auditFundingSettlementCoverage\(rates, snapshots, \{/);
   assert.match(source, /fundingSettlementAudit/);
   assert.match(source, /realOrdersEnabled:\s*false/);
   assert.match(source, /forecastCreation:\s*'disabled'/);
