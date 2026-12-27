@@ -24,6 +24,10 @@
     "gramusdt-open-interest-collection": {
       "task": "gramOpenInterestResearch",
       "cron": "9,24,39,54 * * * *"
+    },
+    "gramusdt-funding-rate-snapshot-collection": {
+      "task": "gramFundingRateSnapshotResearch",
+      "cron": "14,29,44,59 * * * *"
     }
   }
 }

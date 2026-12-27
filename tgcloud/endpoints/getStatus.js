@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { desc } from 'sdk/db';
-import { candleRecoveryState, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestRecoveryState, openInterestSamples, shadowForecasts, systemRuns } from '../schema.js';
+import { candleRecoveryState, fundingRateSnapshots, fundingRates, inferenceObservations, marketCandles, markPriceCandles, openInterestRecoveryState, openInterestSamples, shadowForecasts, systemRuns } from '../schema.js';
 import { evaluatePaperHeartbeat } from '../lib/heartbeat.js';
 
 export default async function getStatus() {
@@ -14,6 +14,8 @@ export default async function getStatus() {
     .orderBy(desc(marketCandles.closeTime)).limit(1).get();
   const latestFunding = await db.select().from(fundingRates)
     .orderBy(desc(fundingRates.fundingTime)).limit(1).get();
+  const latestFundingRateSnapshot = await db.select().from(fundingRateSnapshots)
+    .orderBy(desc(fundingRateSnapshots.observedAt)).limit(1).get();
   const latestMarkPrice = await db.select().from(markPriceCandles)
     .orderBy(desc(markPriceCandles.closeTime)).limit(1).get();
   const latestCandleRecovery = await db.select().from(candleRecoveryState)
@@ -24,6 +26,7 @@ export default async function getStatus() {
     .orderBy(desc(openInterestRecoveryState.updatedAt)).limit(1).get();
   const candleCount = await db.$count(marketCandles);
   const fundingRateCount = await db.$count(fundingRates);
+  const fundingRateSnapshotCount = await db.$count(fundingRateSnapshots);
   const markPriceCandleCount = await db.$count(markPriceCandles);
   const openInterestSampleCount = await db.$count(openInterestSamples);
   const forecastCount = await db.$count(shadowForecasts);
@@ -37,6 +40,8 @@ export default async function getStatus() {
     && observationAgeMs <= 30 * 60 * 1000;
   const heartbeat = evaluatePaperHeartbeat({ latestRun, latestInference, latestCandle, nowMs });
   const fundingAgeMs = latestFunding ? nowMs - Date.parse(latestFunding.fundingTime) : null;
+  const fundingSnapshotAgeMs = latestFundingRateSnapshot
+    ? nowMs - Date.parse(latestFundingRateSnapshot.observedAt) : null;
   const markPriceAgeMs = latestMarkPrice ? nowMs - Date.parse(latestMarkPrice.closeTime) : null;
   const openInterestAgeMs = latestOpenInterest ? nowMs - Date.parse(latestOpenInterest.observedAt) : null;
 
@@ -80,6 +85,23 @@ export default async function getStatus() {
         recordCount: fundingRateCount,
         latestFundingTime: latestFunding?.fundingTime ?? null,
         ageMinutes: fundingAgeMs === null ? null : Math.round(fundingAgeMs / 60000),
+      },
+      fundingRateEstimate: {
+        status: fundingSnapshotAgeMs !== null && fundingSnapshotAgeMs >= 0
+          && fundingSnapshotAgeMs <= 30 * 60 * 1000
+          ? 'fresh' : latestFundingRateSnapshot ? 'stale' : 'unavailable',
+        sampleCount: fundingRateSnapshotCount,
+        latestObservedAt: latestFundingRateSnapshot?.observedAt ?? null,
+        fundingTime: latestFundingRateSnapshot?.fundingTime ?? null,
+        nextFundingTime: latestFundingRateSnapshot?.nextFundingTime ?? null,
+        fundingIntervalHours: latestFundingRateSnapshot
+          ? latestFundingRateSnapshot.fundingIntervalMs / 3600000 : null,
+        predictedFundingRate: latestFundingRateSnapshot?.fundingRate ?? null,
+        settledFundingRate: latestFundingRateSnapshot?.settFundingRate ?? null,
+        settlementState: latestFundingRateSnapshot?.settState ?? null,
+        premium: latestFundingRateSnapshot?.premium ?? null,
+        ageMinutes: fundingSnapshotAgeMs === null
+          ? null : Math.round(fundingSnapshotAgeMs / 60000),
       },
       markPrice: {
         status: markPriceAgeMs !== null && markPriceAgeMs >= 0 && markPriceAgeMs <= 30 * 60 * 1000

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fetchCurrentFundingRate } from '../tgcloud/lib/okx.js';
 
 const nowMs = 1_800_000_000_000;
@@ -67,4 +68,18 @@ test('rejects missing and malformed API responses', async () => {
   await assert.rejects(fetchCurrentFundingRate({
     nowMs, fetchImpl: async () => ({ ok: false, status: 503 }),
   }), /HTTP error/);
+});
+
+
+test('schedules current funding snapshots and exposes separate estimate status', async () => {
+  const config = JSON.parse(await readFile(new URL('../tgcloud.jsonc', import.meta.url), 'utf8'));
+  assert.deepEqual(config.schedules['gramusdt-funding-rate-snapshot-collection'], {
+    task: 'gramFundingRateSnapshotResearch',
+    cron: '14,29,44,59 * * * *',
+  });
+  const statusSource = await readFile(new URL('../tgcloud/endpoints/getStatus.js', import.meta.url), 'utf8');
+  assert.match(statusSource, /fundingRateEstimate/);
+  assert.match(statusSource, /predictedFundingRate/);
+  assert.match(statusSource, /settledFundingRate/);
+  assert.match(statusSource, /fundingSnapshotAgeMs/);
 });

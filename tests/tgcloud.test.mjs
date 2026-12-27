@@ -416,6 +416,7 @@ test('GRAMUSDT research schedules are staggered while retaining 15m cadence', ()
     'gramusdt-mark-price-collection': '6,21,36,51 * * * *',
     'gramusdt-open-interest-collection': '9,24,39,54 * * * *',
     'gramusdt-candle-recovery': '12,27,42,57 * * * *',
+    'gramusdt-funding-rate-snapshot-collection': '14,29,44,59 * * * *',
   };
   assert.deepEqual(Object.fromEntries(Object.entries(expected).map(([name]) => [name, config.schedules[name].cron])), expected);
   assert.equal(Object.keys(config.schedules).length, Object.keys(expected).length);
