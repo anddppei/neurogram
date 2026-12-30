@@ -68,6 +68,48 @@ def test_okx_paginates_backwards_until_requested_start(monkeypatch):
     assert calls[1]["after"] == str(ts_new)
 
 
+def test_okx_rejects_pagination_page_that_moves_forward(monkeypatch):
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    first_ts = int((now - pd.Timedelta(minutes=15)).timestamp() * 1000)
+    later_ts = first_ts + 60_000
+    pages = [
+        [[str(first_ts), "1", "1", "1", "1", "1", "1", "1", "1"]],
+        [[str(later_ts), "1", "1", "1", "1", "1", "1", "1", "1"]],
+    ]
+
+    def fake_get(url, params, timeout):
+        return FakeResponse({"code": "0", "msg": "", "data": pages.pop(0)})
+
+    monkeypatch.setattr(data.requests, "get", fake_get)
+    monkeypatch.setattr(data, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="page contains a timestamp"):
+        data._download_okx(start, now, "15m")
+
+
+def test_okx_rejects_mixed_page_with_forward_timestamp(monkeypatch):
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    first_ts = int((now - pd.Timedelta(minutes=15)).timestamp() * 1000)
+    older_ts = first_ts - 900_000
+    later_ts = first_ts + 60_000
+    pages = [
+        [[str(first_ts), "1", "1", "1", "1", "1", "1", "1", "1"]],
+        [
+            [str(older_ts), "1", "1", "1", "1", "1", "1", "1", "1"],
+            [str(later_ts), "1", "1", "1", "1", "1", "1", "1", "1"],
+        ],
+    ]
+
+    def fake_get(url, params, timeout):
+        return FakeResponse({"code": "0", "msg": "", "data": pages.pop(0)})
+
+    monkeypatch.setattr(data.requests, "get", fake_get)
+    monkeypatch.setattr(data, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="page contains a timestamp"):
+        data._download_okx(start, now, "15m")
+
+
 def test_okx_rejects_api_error(monkeypatch):
     def fake_get(url, params, timeout):
         return FakeResponse({"code": "51001", "msg": "Instrument ID does not exist", "data": []})
