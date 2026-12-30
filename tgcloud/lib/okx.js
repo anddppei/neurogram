@@ -181,6 +181,10 @@ export async function fetchFundingRateHistory({
   const cutoffMs = nowMs - FUNDING_HISTORY_WINDOW_MS;
   let after = null;
   let pagesFetched = 0;
+  let duplicateFundingRecordCount = 0;
+  let paginationOverlapCount = 0;
+  let paginationStopReason = 'max_pages_reached';
+  const seenFundingTimes = new Set();
 
   for (let page = 0; page < maxPages; page++) {
     const cursor = after === null ? '' : `&after=${after}`;
@@ -192,9 +196,13 @@ export async function fetchFundingRateHistory({
       throw new Error(`OKX funding history API error: ${payload?.code ?? 'unknown'} ${payload?.msg ?? ''}`);
     }
     pagesFetched += 1;
-    if (!payload.data.length) break;
+    if (!payload.data.length) {
+      paginationStopReason = 'empty_page';
+      break;
+    }
 
     let oldestOnPage = Number.POSITIVE_INFINITY;
+    const pageFundingTimes = new Set();
     for (const row of payload.data) {
       if (row?.instId !== INSTRUMENT) throw new Error('OKX returned funding data for an unexpected instrument');
       const fundingTimeMs = Number(row.fundingTime);
@@ -214,7 +222,7 @@ export async function fetchFundingRateHistory({
         throw new Error('OKX funding record contains an invalid realizedRate or fundingRate');
       }
       const fundingTime = new Date(fundingTimeMs).toISOString();
-      byFundingTime.set(fundingTimeMs, {
+      const fundingRecord = {
         fundingId: `${INSTRUMENT}:${fundingTimeMs}`,
         symbol: SYMBOL,
         instrument: INSTRUMENT,
@@ -226,16 +234,45 @@ export async function fetchFundingRateHistory({
         formulaType: String(row.formulaType ?? 'unknown'),
         sourceHash: await sha256(row),
         rawPayload: row,
-      });
+      };
+      const prior = byFundingTime.get(fundingTimeMs);
+      if (prior && prior.sourceHash !== fundingRecord.sourceHash) {
+        throw new Error('OKX returned conflicting realized funding records for one settlement timestamp');
+      }
+      if (pageFundingTimes.has(fundingTimeMs)) duplicateFundingRecordCount += 1;
+      else if (seenFundingTimes.has(fundingTimeMs)) paginationOverlapCount += 1;
+      else if (!prior) byFundingTime.set(fundingTimeMs, fundingRecord);
+      pageFundingTimes.add(fundingTimeMs);
+      seenFundingTimes.add(fundingTimeMs);
     }
 
-    if (oldestOnPage <= cutoffMs || payload.data.length < limit || (after !== null && oldestOnPage >= Number(after))) break;
+    if (oldestOnPage <= cutoffMs) {
+      paginationStopReason = 'cutoff_reached';
+      break;
+    }
+    if (payload.data.length < limit) {
+      paginationStopReason = 'short_page';
+      break;
+    }
+    if (after !== null && oldestOnPage >= Number(after)) {
+      paginationStopReason = 'cursor_stalled';
+      break;
+    }
+    if (page === maxPages - 1) {
+      paginationStopReason = 'max_pages_reached';
+      break;
+    }
     after = String(oldestOnPage);
   }
 
   const rates = [...byFundingTime.values()].sort((a, b) => a.fundingTimeMs - b.fundingTimeMs);
   if (!rates.length) throw new Error('OKX returned no settled GRAMUSDT funding records');
   rates.pagesFetched = pagesFetched;
+  rates.duplicateFundingRecordCount = duplicateFundingRecordCount;
+  rates.paginationOverlapCount = paginationOverlapCount;
+  rates.paginationStopReason = paginationStopReason;
+  rates.paginationComplete = !['max_pages_reached', 'cursor_stalled'].includes(paginationStopReason);
+  rates.maxPagesReached = paginationStopReason === 'max_pages_reached';
   rates.historyWindowLimited = rates[0].fundingTimeMs > cutoffMs;
   return rates;
 }

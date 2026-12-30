@@ -68,3 +68,100 @@ test('funding history rejects records for another instrument', async () => {
     /unexpected instrument/,
   );
 });
+
+test('funding history counts duplicate rows within a page and rejects conflicting duplicates', async () => {
+  const nowMs = 1_800_000_000_000;
+  const item = record(nowMs - 3_600_000, '0.001');
+  const rates = await fetchFundingRateHistory({
+    nowMs,
+    limit: 3,
+    fetchImpl: async () => response([item, { ...item }]),
+  });
+  assert.equal(rates.length, 1);
+  assert.equal(rates.duplicateFundingRecordCount, 1);
+
+  await assert.rejects(
+    fetchFundingRateHistory({
+      nowMs,
+      limit: 3,
+      fetchImpl: async () => response([item, record(nowMs - 3_600_000, '0.009')]),
+    }),
+    /conflicting realized funding records/,
+  );
+});
+
+test('funding history counts identical duplicates across page boundaries', async () => {
+  const nowMs = 1_800_000_000_000;
+  const times = [nowMs - 3_600_000, nowMs - 7_200_000, nowMs - 10_800_000];
+  const pages = [
+    [record(times[0]), record(times[1])],
+    [record(times[1]), record(times[2])],
+    [],
+  ];
+  let page = 0;
+  const rates = await fetchFundingRateHistory({
+    nowMs,
+    limit: 2,
+    fetchImpl: async () => response(pages[page++]),
+  });
+  assert.equal(rates.length, 3);
+  assert.equal(rates.duplicateFundingRecordCount, 0);
+  assert.equal(rates.paginationOverlapCount, 1);
+  assert.equal(rates.pagesFetched, 3);
+});
+
+test('counts identical funding rows repeated across pagination pages', async () => {
+  const nowMs = 1_800_000_000_000;
+  const times = [nowMs - 3_600_000, nowMs - 7_200_000, nowMs - 10_800_000];
+  const pages = [
+    [record(times[0]), record(times[1])],
+    [record(times[1]), record(times[2])],
+  ];
+  let page = 0;
+  const rates = await fetchFundingRateHistory({
+    nowMs,
+    limit: 2,
+    maxPages: 2,
+    fetchImpl: async () => response(pages[page++]),
+  });
+  assert.equal(rates.length, 3);
+  assert.equal(rates.duplicateFundingRecordCount, 0);
+  assert.equal(rates.paginationOverlapCount, 1);
+  assert.equal(rates.pagesFetched, 2);
+});
+
+
+test('funding history reports when its bounded page budget truncates pagination', async () => {
+  const nowMs = 1_800_000_000_000;
+  const rates = await fetchFundingRateHistory({
+    nowMs, limit: 1, maxPages: 1,
+    fetchImpl: async () => response([record(nowMs - 3_600_000)]),
+  });
+  assert.equal(rates.paginationStopReason, 'max_pages_reached');
+  assert.equal(rates.paginationComplete, false);
+  assert.equal(rates.maxPagesReached, true);
+});
+
+test('funding history distinguishes a short final page from a page-budget stop', async () => {
+  const nowMs = 1_800_000_000_000;
+  const rates = await fetchFundingRateHistory({
+    nowMs, limit: 3, maxPages: 3,
+    fetchImpl: async () => response([record(nowMs - 3_600_000)]),
+  });
+  assert.equal(rates.paginationStopReason, 'short_page');
+  assert.equal(rates.paginationComplete, true);
+  assert.equal(rates.maxPagesReached, false);
+});
+
+test('funding history reports cursor stalls rather than claiming complete coverage', async () => {
+  const nowMs = 1_800_000_000_000;
+  const item = record(nowMs - 3_600_000);
+  let page = 0;
+  const rates = await fetchFundingRateHistory({
+    nowMs, limit: 1, maxPages: 3,
+    fetchImpl: async () => response(page++ === 0 ? [item] : [item]),
+  });
+  assert.equal(rates.paginationStopReason, 'cursor_stalled');
+  assert.equal(rates.paginationComplete, false);
+  assert.equal(rates.maxPagesReached, false);
+});
