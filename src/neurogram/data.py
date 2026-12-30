@@ -139,6 +139,10 @@ def _download_okx(start: datetime, now: datetime, interval: str) -> pd.DataFrame
             if len(item) < 9:
                 raise RuntimeError("Unexpected OKX candle schema; expected 9 fields")
             ts = int(item[0])
+            if cursor is not None and ts >= cursor:
+                raise RuntimeError(
+                    "OKX history pagination page contains a timestamp that did not move strictly backwards"
+                )
             page_oldest = ts if page_oldest is None else min(page_oldest, ts)
             if item[8] != "1":
                 continue
