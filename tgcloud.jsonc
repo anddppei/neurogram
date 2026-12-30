@@ -13,6 +13,10 @@
       "task": "gramFundingResearch",
       "cron": "3,18,33,48 * * * *"
     },
+    "gramusdt-funding-history-backfill": {
+      "task": "gramFundingHistoryBackfill",
+      "cron": "7 2 * * *"
+    },
     "gramusdt-mark-price-collection": {
       "task": "gramMarkPriceResearch",
       "cron": "6,21,36,51 * * * *"
