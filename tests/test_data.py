@@ -83,7 +83,7 @@ def test_okx_rejects_pagination_page_that_moves_forward(monkeypatch):
 
     monkeypatch.setattr(data.requests, "get", fake_get)
     monkeypatch.setattr(data, "sleep", lambda _: None)
-    with pytest.raises(RuntimeError, match="did not move strictly backwards"):
+    with pytest.raises(RuntimeError, match="page contains a timestamp"):
         data._download_okx(start, now, "15m")
 
 
